@@ -1,0 +1,14 @@
+[package]
+name = "rust-galgame-engine"
+version = "0.3.1"
+edition = "2021"
+description = "简单粗暴、流畅的 Rust 视觉小说引擎：纯文本脚本 + 游戏内 UI 编辑器"
+
+[dependencies]
+eframe = "0.29"
+image = "0.25"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -1,0 +1,27 @@
+# 新游戏剧本模板（条规见同目录或引擎 docs/RULES.md）
+# 命名条规：label、角色 id、bg 名一律小写蛇形，如 heroine_a / route_a / sunset
+bg sunset
+char hero normal center
+
+narrate 这里写故事开头，一句一行。
+Hero: 你好，我是主角。把这行改成你的台词。
+
+choice:
+  - 走左边 -> route_left
+  - 走右边 -> route_right
+
+label route_left:
+bg park
+fav hero +2
+Hero: 左边这条路，讲 A 分支的剧情……
+jump ending
+
+label route_right:
+bg night
+Hero: 右边这条路，讲 B 分支的剧情……
+jump ending
+
+label ending:
+bg sunset
+Hero: 两个分支最后汇到这里。继续往下写就好。
+narrate —— 未完待续 ——

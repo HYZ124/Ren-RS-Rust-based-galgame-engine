@@ -1,0 +1,188 @@
+//! UI 模板（Theme）：创作者唯一需要调的东西，全部集中在这里。
+//!
+//! 两种改法，任选其一：
+//! 1. 游戏里按 F1 打开「UI 编辑器」拖滑杆，点保存 → 自动写回 theme.toml
+//! 2. 直接改 theme.toml 文本，游戏里点「重载 theme.toml」
+//!
+//! 存储格式故意不用花哨的序列化，就是 `键 = 值` 一行一个，人眼能读、能改。
+
+use eframe::egui::Color32;
+use std::path::Path;
+
+#[derive(Clone, Debug)]
+pub struct Theme {
+    /// 主色：名字牌、选项按钮高亮、指示箭头都用它
+    pub accent: Color32,
+    /// 对话框背景色（不含透明度，透明度单独一档）
+    pub textbox_color: Color32,
+    pub textbox_opacity: f32,
+    /// 对话框高度（像素）和左右边距（像素）
+    pub textbox_height: f32,
+    pub textbox_margin: f32,
+    /// 全局圆角：对话框、按钮、名字牌统一吃这个值 —— 一个滑杆换全套风格
+    pub corner_radius: f32,
+    /// 三档字号
+    pub text_size: f32,
+    pub name_size: f32,
+    pub choice_size: f32,
+    /// 打字机速度：每秒显示多少字，0 = 不打字直接全显
+    pub typewriter_speed: f32,
+    /// 对话框压暗背景的程度 0.0~0.6
+    pub dim_bg: f32,
+    /// 底部「▼ 继续」小箭头
+    pub show_indicator: bool,
+    /// 背景上飘的花瓣（纯装饰，关掉更省电）
+    pub show_petals: bool,
+    /// 角色入场动画（淡入+上滑）
+    pub animations: bool,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            accent: Color32::from_rgb(0xff, 0x7e, 0xb6),
+            textbox_color: Color32::from_rgb(0x1a, 0x12, 0x24),
+            textbox_opacity: 0.85,
+            textbox_height: 168.0,
+            textbox_margin: 28.0,
+            corner_radius: 8.0,
+            text_size: 23.0,
+            name_size: 20.0,
+            choice_size: 22.0,
+            typewriter_speed: 55.0,
+            dim_bg: 0.10,
+            show_indicator: true,
+            // 默认关：引擎不往创作者的画面上抢戏（背景/立绘/装饰全是创作者的）
+            show_petals: false,
+            animations: true,
+        }
+    }
+}
+
+impl Theme {
+    pub fn textbox_fill(&self) -> Color32 {
+        let a = (self.textbox_opacity.clamp(0.0, 1.0) * 255.0) as u8;
+        Color32::from_rgba_unmultiplied(
+            self.textbox_color.r(),
+            self.textbox_color.g(),
+            self.textbox_color.b(),
+            a,
+        )
+    }
+
+    /// 内置预设：一键换装。数值与 themes/*.toml 文件保持一致（改一处要改两处）。
+    pub fn presets() -> Vec<(&'static str, Theme)> {
+        let base = Theme::default();
+        let mk = |accent: (u8, u8, u8), bg: (u8, u8, u8), op: f32, radius: f32| Theme {
+            accent: Color32::from_rgb(accent.0, accent.1, accent.2),
+            textbox_color: Color32::from_rgb(bg.0, bg.1, bg.2),
+            textbox_opacity: op,
+            corner_radius: radius,
+            dim_bg: 0.18,
+            show_petals: false,
+            ..base.clone()
+        };
+        vec![
+            ("樱粉物语", mk((0xff, 0x7e, 0xb6), (0x1a, 0x12, 0x24), 0.82, 18.0)),
+            ("深海", mk((0x4d, 0xc3, 0xff), (0x08, 0x16, 0x2a), 0.85, 12.0)),
+            ("抹茶纸书", mk((0x7c, 0xb6, 0x59), (0xf5, 0xef, 0xdd), 0.92, 6.0)),
+            ("暗夜紫", mk((0xb4, 0x8c, 0xff), (0x12, 0x0c, 0x26), 0.88, 24.0)),
+            ("极简黑", mk((0xff, 0xff, 0xff), (0x10, 0x10, 0x10), 0.75, 4.0)),
+            ("奶油橘", mk((0xff, 0x9f, 0x45), (0x26, 0x18, 0x10), 0.84, 20.0)),
+        ]
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        let s = format!(
+            "# UI 模板 —— 改完存盘，进游戏按 F1 可视化编辑，或直接改这里重载\n\
+             accent = \"{}\"\n\
+             textbox_color = \"{}\"\n\
+             textbox_opacity = {:.3}\n\
+             textbox_height = {:.1}\n\
+             textbox_margin = {:.1}\n\
+             corner_radius = {:.1}\n\
+             text_size = {:.1}\n\
+             name_size = {:.1}\n\
+             choice_size = {:.1}\n\
+             typewriter_speed = {:.1}\n\
+             dim_bg = {:.3}\n\
+             show_indicator = {}\n\
+             show_petals = {}\n\
+             animations = {}\n",
+            hex(self.accent),
+            hex(self.textbox_color),
+            self.textbox_opacity,
+            self.textbox_height,
+            self.textbox_margin,
+            self.corner_radius,
+            self.text_size,
+            self.name_size,
+            self.choice_size,
+            self.typewriter_speed,
+            self.dim_bg,
+            self.show_indicator,
+            self.show_petals,
+            self.animations,
+        );
+        std::fs::write(path, s)
+    }
+
+    /// 读 theme.toml：缺键就用默认值，永远不报错崩溃（创作者手抖改坏也不怕）。
+    pub fn load(path: &Path) -> Theme {
+        let mut t = Theme::default();
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return t;
+        };
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let (k, v) = (k.trim(), v.trim().trim_matches('"'));
+            match k {
+                "accent" => {
+                    if let Some(c) = parse_hex(v) {
+                        t.accent = c;
+                    }
+                }
+                "textbox_color" => {
+                    if let Some(c) = parse_hex(v) {
+                        t.textbox_color = c;
+                    }
+                }
+                "textbox_opacity" => t.textbox_opacity = v.parse().unwrap_or(t.textbox_opacity),
+                "textbox_height" => t.textbox_height = v.parse().unwrap_or(t.textbox_height),
+                "textbox_margin" => t.textbox_margin = v.parse().unwrap_or(t.textbox_margin),
+                "corner_radius" => t.corner_radius = v.parse().unwrap_or(t.corner_radius),
+                "text_size" => t.text_size = v.parse().unwrap_or(t.text_size),
+                "name_size" => t.name_size = v.parse().unwrap_or(t.name_size),
+                "choice_size" => t.choice_size = v.parse().unwrap_or(t.choice_size),
+                "typewriter_speed" => {
+                    t.typewriter_speed = v.parse().unwrap_or(t.typewriter_speed)
+                }
+                "dim_bg" => t.dim_bg = v.parse().unwrap_or(t.dim_bg),
+                "show_indicator" => t.show_indicator = v == "true",
+                "show_petals" => t.show_petals = v == "true",
+                "animations" => t.animations = v == "true",
+                _ => {}
+            }
+        }
+        t
+    }
+}
+
+fn hex(c: Color32) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
+}
+
+fn parse_hex(s: &str) -> Option<Color32> {
+    let s = s.strip_prefix('#')?;
+    if s.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some(Color32::from_rgb(r, g, b))
+}

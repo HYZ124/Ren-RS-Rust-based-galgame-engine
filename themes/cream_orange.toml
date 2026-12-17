@@ -1,0 +1,15 @@
+# 奶油橘
+accent = "#ff9f45"
+textbox_color = "#261810"
+textbox_opacity = 0.840
+textbox_height = 168.0
+textbox_margin = 28.0
+corner_radius = 20.0
+text_size = 23.0
+name_size = 20.0
+choice_size = 22.0
+typewriter_speed = 55.0
+dim_bg = 0.180
+show_indicator = true
+show_petals = false
+animations = true

@@ -1,0 +1,62 @@
+# ============================================================
+#  剧本就是一个 txt：一行一命令。# 开头是注释。
+#  语法速记（详细版看 README.md）：
+#    bg 场景名                换背景
+#    char 角色id 表情 位置    角色上场（位置 left/center/right）
+#    hide 角色id              角色下场
+#    名字: 台词               说话
+#    整行没冒号的文字          旁白
+#    choice:                  选项，下面每行 - 文字 -> label名
+#    label 名:                标记（选项/跳转落点）
+#    jump 名                  跳转
+#    fav id +5                好感度加/减/设为（0~100）
+#    if id >= 30 -> 名        好感度达标才跳到该 label
+# ============================================================
+
+bg sunset
+char yuki happy left
+char alice normal right
+
+放学后的教室，夕阳把窗边染成了橘色。
+
+Yuki: 喂，alice！你看，天空好漂亮。
+Alice: 嗯……今天的云，像棉花糖一样呢。
+Yuki: 那个……下个周末，你有空吗？
+Alice: 周末？怎么啦，突然问这个。
+Yuki: 想、想和你一起去……
+
+choice:
+  - 去图书馆看书 -> library
+  - 在公园散步 -> park
+  - 先回教室拿伞 -> classroom
+
+label library:
+bg library
+char yuki shy left
+Yuki: 图书馆安静，适合……两个人一起看书。
+Alice: 诶？！那、那我也要去！
+narrate 两个人的周末，就这样悄悄开始了。
+jump ending
+
+label park:
+bg park
+Yuki: 公园的风好舒服，头发都要飞起来了～
+Alice: 嘿嘿，被风吹乱了啦。
+narrate 笑声在树叶之间，轻轻地飘着。
+jump ending
+
+label classroom:
+bg classroom
+char yuki surprise left
+Yuki: 外面下雨啦！还好伞带了。
+Alice: 那我们一起撑一把伞回去吧？
+narrate 小小的伞下，藏着大大的心事。
+jump ending
+
+label ending:
+bg sunset
+char yuki happy left
+Yuki: 今天……真的很开心。谢谢你。
+Alice: 我也是。下次，还一起出来玩吧？
+narrate 故事到这里，还没有结束——
+narrate 把这份 txt 改成你的故事，就是你的 galgame 啦 ★

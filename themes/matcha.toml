@@ -1,0 +1,15 @@
+# 抹茶纸书（浅色底，正文会自动切深色）
+accent = "#7cb659"
+textbox_color = "#f5efdd"
+textbox_opacity = 0.920
+textbox_height = 168.0
+textbox_margin = 28.0
+corner_radius = 6.0
+text_size = 23.0
+name_size = 20.0
+choice_size = 22.0
+typewriter_speed = 55.0
+dim_bg = 0.180
+show_indicator = true
+show_petals = false
+animations = true

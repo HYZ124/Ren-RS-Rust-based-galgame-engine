@@ -1,0 +1,15 @@
+# 暗夜紫
+accent = "#b48cff"
+textbox_color = "#120c26"
+textbox_opacity = 0.880
+textbox_height = 168.0
+textbox_margin = 28.0
+corner_radius = 24.0
+text_size = 23.0
+name_size = 20.0
+choice_size = 22.0
+typewriter_speed = 55.0
+dim_bg = 0.180
+show_indicator = true
+show_petals = false
+animations = true
