@@ -2,14 +2,20 @@
 
 引擎只有三条总原则，违反任何一条先停下来改条规，别绕：
 
-1. 好用：不用开文件找半天。剧本只改 story.txt，UI 只改 theme.toml，素材只丢 assets/。
+1. 好用：不用开文件找半天。剧本入口是 story.txt，支线可拆到 routes/，UI 只改 theme.toml，素材只丢 assets/。
 2. 简单：一行一命令。不会的东西（变量、函数、表达式）默认没有，需要时再加一小步。
 3. 有条规：名字好对上、分支能走通、发布前体检。下面是具体条文，`--check` 会自动提醒其中一部分。
 
-## 速查卡：全部命令只有 10 个
+## 剧本命令速查
 
     bg <名字>                 换背景
     char <id> <表情> <位置>    角色上场（left / center / right）
+    face <id> <表情>           原地换表情
+    menu:                     缩进写 "选项":，下一行再缩进写 jump 标签
+    call <名>                  插入一段剧情
+    return                    回到 call 的下一行，没有调用者时结束
+    end                       结束全剧
+    include routes/文件.txt    在入口剧本引入支线
     hide <id>                 角色下场
     名字: 台词                 说话（也支持全角冒号 名字：台词）
     narrate 文字               旁白（没名字牌）；整行没冒号的文字也是旁白
@@ -22,7 +28,7 @@
 
 ## 一、命名条规（对不上 = 素材读不到、分支跳错）
 
-- label、角色 id、bg 名、素材文件名：一律小写蛇形 `a-z0-9_`，如 `route_left`、`yuki_happy`、`school_gate`。
+- label、角色 id、立绘文件名：一律小写蛇形 `a-z0-9_`，如 `route_left`、`yuki_happy`、`school_gate`。
 - 角色 id 和台词里的名字大小写不强制（Yuki 认作 yuki），但文件对齐以 id 为准：`assets/chars/yuki.png`。
 - 同一个东西只有一个名字：别混用 `Yuki` / `小雪` / `yuki` 指同一个人，改名就全文改。
 
@@ -30,7 +36,7 @@
 
 - 一行一命令，一句台词一行；超过 120 字就拆行（体检会提醒）。
 - 分支要收口：每条选项分支走到结尾写 `jump` 跳到汇合的 label，别顺着文件滑进下一条分支。
-- label 只做落点：没有 jump/choice/if 指向的 label 基本是写错或死代码（体检会提醒）。
+- label 只做落点：除入口以外，没有 jump/choice/menu/if/call 指向的 label 基本是写错或死代码（体检会提醒）。
 - jump/choice 之后到下一个 label 之前的行是到不了的，体检第一处会报。
 - 角色先上场后说话，离场写 hide；上场却从不说话的角色，体检会问是不是忘了写台词。
 - choice 至少两个选项；只有一个选项就是台词，别套 choice。
@@ -38,7 +44,7 @@
 
 ## 三、素材条规
 
-- 背景放 `assets/bg/<bg名>.png|jpg|webp`，和剧本里 bg 的名字逐字对上（含大小写习惯）。
+- 所有背景图放在 `assets/bg/` 这一层。按 F1 选图，或写 `bg 海边 黄昏.jpg`。支持 PNG、JPG、JPEG、WebP。
 - 立绘放 `assets/chars/<id>.png`，或按表情 `<id>_<表情>.png`（带表情的优先）。
 - 立绘建议：透明底 PNG、竖图；背景建议 16:9。尺寸不合规也能跑，只是会被拉伸/裁切。
 - 没有素材直接跑：引擎画内置渐变背景和占位角色，别为了等图停工。
@@ -54,19 +60,20 @@
 
 1. 运行 `rust-galgame-engine.exe --check story.txt`：ERROR（语法错）必须改到全过；WARN 逐条处理或确认是故意的。
 2. 从头玩一遍，全部选项至少点一次，确认每条分支都汇合、没有穿帮的背景/角色。
-3. 发布包只带：exe + story.txt + theme.toml + themes/（可选）+ assets/。不要带 target/、save1.txt、preview.png。
+3. 在 creator.exe 保存后导出，只发送导出文件夹。确认其中有游戏 EXE、game.pak 和 assets/music/。下文是创作工程结构。
 
 ## 六、一个游戏文件夹的标准长相
 
     MyGame/
       rust-galgame-engine.exe   引擎本体（拷进来）
       story.txt                 剧本（你主要改这个）
+      routes/                   支线文件（可选）
       theme.toml                当前主题
       themes/                   主题库 .toml（可选）
       assets/bg/ assets/chars/  素材
       save1.txt                 存档（运行时自动生成）
 
-一键建骨架：在引擎文件夹运行 `rust-galgame-engine.exe --new MyGame`，自动生成上面这套（themes 为空）。
+一键建骨架：在引擎文件夹运行 `rust-galgame-engine.exe --new MyGame`，自动生成上面这套（需自行复制 exe，主题预设可选）。
 
 ## 七、引擎代码条规（改引擎的人看）
 

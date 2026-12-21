@@ -129,10 +129,15 @@ impl Theme {
 
     /// 读 theme.toml：缺键就用默认值，永远不报错崩溃（创作者手抖改坏也不怕）。
     pub fn load(path: &Path) -> Theme {
-        let mut t = Theme::default();
+        let t = Theme::default();
         let Ok(text) = std::fs::read_to_string(path) else {
             return t;
         };
+        Self::from_text(&text)
+    }
+
+    pub fn from_text(text: &str) -> Theme {
+        let mut t = Theme::default();
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -140,6 +145,10 @@ impl Theme {
             }
             let Some((k, v)) = line.split_once('=') else { continue };
             let (k, v) = (k.trim(), v.trim().trim_matches('"'));
+            let number = |fallback: f32, min, max| {
+                v.parse::<f32>().ok().filter(|x| x.is_finite())
+                    .map(|x| x.clamp(min, max)).unwrap_or(fallback)
+            };
             match k {
                 "accent" => {
                     if let Some(c) = parse_hex(v) {
@@ -151,17 +160,17 @@ impl Theme {
                         t.textbox_color = c;
                     }
                 }
-                "textbox_opacity" => t.textbox_opacity = v.parse().unwrap_or(t.textbox_opacity),
-                "textbox_height" => t.textbox_height = v.parse().unwrap_or(t.textbox_height),
-                "textbox_margin" => t.textbox_margin = v.parse().unwrap_or(t.textbox_margin),
-                "corner_radius" => t.corner_radius = v.parse().unwrap_or(t.corner_radius),
-                "text_size" => t.text_size = v.parse().unwrap_or(t.text_size),
-                "name_size" => t.name_size = v.parse().unwrap_or(t.name_size),
-                "choice_size" => t.choice_size = v.parse().unwrap_or(t.choice_size),
+                "textbox_opacity" => t.textbox_opacity = number(t.textbox_opacity, 0.15, 1.),
+                "textbox_height" => t.textbox_height = number(t.textbox_height, 90., 280.),
+                "textbox_margin" => t.textbox_margin = number(t.textbox_margin, 0., 80.),
+                "corner_radius" => t.corner_radius = number(t.corner_radius, 0., 36.),
+                "text_size" => t.text_size = number(t.text_size, 14., 40.),
+                "name_size" => t.name_size = number(t.name_size, 12., 36.),
+                "choice_size" => t.choice_size = number(t.choice_size, 14., 36.),
                 "typewriter_speed" => {
-                    t.typewriter_speed = v.parse().unwrap_or(t.typewriter_speed)
+                    t.typewriter_speed = number(t.typewriter_speed, 0., 200.)
                 }
-                "dim_bg" => t.dim_bg = v.parse().unwrap_or(t.dim_bg),
+                "dim_bg" => t.dim_bg = number(t.dim_bg, 0., 0.6),
                 "show_indicator" => t.show_indicator = v == "true",
                 "show_petals" => t.show_petals = v == "true",
                 "animations" => t.animations = v == "true",
@@ -178,11 +187,37 @@ fn hex(c: Color32) -> String {
 
 fn parse_hex(s: &str) -> Option<Color32> {
     let s = s.strip_prefix('#')?;
-    if s.len() != 6 {
+    if s.len() != 6 || !s.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&s[0..2], 16).ok()?;
     let g = u8::from_str_radix(&s[2..4], 16).ok()?;
     let b = u8::from_str_radix(&s[4..6], 16).ok()?;
     Some(Color32::from_rgb(r, g, b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_files_roundtrip_and_bad_input_falls_back() {
+        let path = std::path::PathBuf::from(format!("target/theme-{}.toml", std::process::id()));
+        for item in std::fs::read_dir("themes").unwrap() {
+            let file = item.unwrap().path();
+            if file.extension().is_some_and(|ext| ext == "toml") {
+                let t = Theme::load(&file);
+                t.save(&path).unwrap();
+                let reloaded = Theme::load(&path);
+                assert_eq!(t.accent, reloaded.accent);
+                assert_eq!(t.textbox_color, reloaded.textbox_color);
+                assert_eq!(t.typewriter_speed, reloaded.typewriter_speed);
+            }
+        }
+        std::fs::write(&path, "accent = \"#错误\"\ntext_size = NaN\ntextbox_height = -50").unwrap();
+        let fallback = Theme::load(&path);
+        assert_eq!(fallback.accent, Theme::default().accent);
+        assert_eq!(fallback.text_size, Theme::default().text_size);
+        assert_eq!(fallback.textbox_height, 90.);
+    }
 }

@@ -1,3 +1,8 @@
+mod package;
+mod music;
+mod background;
+const CREATOR: bool = cfg!(feature = "creator");
+const TITLE: &str = if CREATOR { "创作者工作台" } else { "放学后的约定" };
 mod script;
 mod theme;
 
@@ -22,13 +27,16 @@ struct CharState {
 
 struct App {
     script_text: String,
+    saved_entry: Option<String>,
     script_error: String,
     script_warnings: Vec<String>,
     script: script::Script,
     theme: Theme,
     // 运行时状态
     idx: usize,
+    returns: Vec<usize>,
     entered_idx: Option<usize>,
+    bg_editor: background::Editor,
     background: String,
     prev_background: String,
     bg_changed_at: f64,
@@ -41,9 +49,12 @@ struct App {
     auto: bool,
     auto_timer: f32,
     skip: bool,
+    package: Option<package::Package>,
+    music: music::Music,
     show_editor: bool,
     show_backlog: bool,
     status: String,
+    masks: HashMap<String, Vec<bool>>,
     textures: HashMap<String, Option<(TextureHandle, [usize; 2])>>,
     story_path: PathBuf,
     theme_path: PathBuf,
@@ -51,8 +62,27 @@ struct App {
 
 impl App {
     fn new(_cc: &eframe::CreationContext<'_>) -> Self {
-        let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(PathBuf::from));
+        if !CREATOR {
+            if let Some(dir) = exe_dir.filter(|p| p.join("game.pak").exists()) {
+                let mut package = package::Package::open(&dir.join("game.pak"));
+                let text = package.as_mut().and_then(|pak| pak.text("story.txt")).unwrap_or_default();
+                let theme = package.as_mut().and_then(|pak| pak.text("theme.toml"))
+                    .map(|s| Theme::from_text(&s)).unwrap_or_default();
+                let script = script::parse_script(&text).ok().filter(|s| !s.steps.is_empty())
+                    .unwrap_or_else(|| script::parse_script("游戏资源加载失败。").unwrap());
+                let mut app = Self::from_script(dir.join("story.txt"), dir.join("theme.toml"), theme, text, String::new(), script);
+                app.package = package;
+                return app;
+            }
+        }
         let arg = std::env::args().nth(1);
+        // 双击或快捷方式启动时，工作目录可能和游戏目录不同。
+        let root = std::env::current_exe().ok()
+            .and_then(|exe| exe.parent().map(PathBuf::from))
+            .filter(|dir| arg.is_none() && dir.join("story.txt").is_file())
+            .unwrap_or(cwd);
         let story_path = match &arg {
             Some(p) if !p.starts_with('-') => {
                 let p = PathBuf::from(p);
@@ -60,10 +90,15 @@ impl App {
             }
             _ => root.join("story.txt"),
         };
+        let root = story_path.parent()
+            .filter(|dir| dir.join("assets").is_dir() || dir.join("theme.toml").is_file())
+            .unwrap_or(&root);
         let theme_path = root.join("theme.toml");
         let theme = Theme::load(&theme_path);
-        let (script_text, script_error, script) = match std::fs::read_to_string(&story_path) {
-            Ok(t) => match script::parse_script(&t) {
+        let disk = std::fs::read_to_string(&story_path);
+        let saved_entry = disk.as_ref().ok().cloned();
+        let (script_text, script_error, script) = match disk {
+            Ok(t) => match script::parse_project(&story_path, &t) {
                 Ok(s) => (t, String::new(), s),
                 Err(e) => (t.clone(), e, script::parse_script(DEMO_SCRIPT).unwrap()),
             },
@@ -73,15 +108,28 @@ impl App {
                 script::parse_script(DEMO_SCRIPT).unwrap(),
             ),
         };
+        let mut app = Self::from_script(story_path, theme_path, theme, script_text, script_error, script);
+        app.saved_entry = saved_entry;
+        if !CREATOR && !app.script_error.is_empty() {
+            app.script = script::parse_script("故事加载失败，请检查游戏文件是否完整。").unwrap();
+        }
+        app
+    }
+
+    fn from_script(story_path: PathBuf, theme_path: PathBuf, theme: Theme,
+                   script_text: String, script_error: String, script: script::Script) -> Self {
         let script_warnings = script.lint();
         App {
+            saved_entry: Some(script_text.clone()),
             script_text,
             script_error,
             script_warnings,
             script,
             theme,
             idx: 0,
+            returns: Vec::new(),
             entered_idx: None,
+            bg_editor: Default::default(),
             background: "sunset".into(),
             prev_background: "sunset".into(),
             bg_changed_at: -10.0,
@@ -94,9 +142,12 @@ impl App {
             auto: false,
             auto_timer: 0.0,
             skip: false,
-            show_editor: false,
+            package: None,
+            music: music::Music::new(theme_path.with_file_name("assets/music")),
+            show_editor: CREATOR,
             show_backlog: false,
-            status: "★ 就绪：空格/点击 推进 · F1 UI编辑器 · B 回顾".into(),
+            status: "空格或点击继续 · B 回顾 · M 歌单".into(),
+            masks: HashMap::new(),
             textures: HashMap::new(),
             story_path,
             theme_path,
@@ -130,10 +181,37 @@ impl App {
 
     /// 顺序执行直到遇见需要停下的步骤（台词/旁白/选项/结尾）。bg/char/jump 全在这里一口气跑完。
     fn apply_until_text(&mut self, now: f64) {
+        let mut budget = self.script.steps.len().saturating_mul(4).max(4096);
         loop {
             let Some(step) = self.script.steps.get(self.idx).cloned() else { break };
+            if budget == 0 || self.returns.len() > 128 {
+                self.script_error = format!("{}：可能存在无限跳转或调用过深", self.script.location(self.script.step_lines[self.idx]));
+                self.show_editor = CREATOR;
+                self.status = "剧情无法继续，请重新开始".into();
+                self.idx = self.script.steps.len();
+                self.returns.clear();
+                break;
+            }
+            budget -= 1;
             match step {
+                Step::Call(target) => {
+                    self.returns.push(self.idx + 1);
+                    self.idx = self.script.labels[&target];
+                }
+                Step::Return => {
+                    self.idx = self.returns.pop().unwrap_or(self.script.steps.len());
+                }
+                Step::End => {
+                    self.returns.clear();
+                    self.idx = self.script.steps.len();
+                }
+                Step::Face { id, expr } => {
+                    if let Some(c) = self.chars.get_mut(&id) { c.expr = expr; }
+                    self.idx += 1;
+                }
                 Step::Background(name) => {
+                    self.bg_editor = Default::default();
+                    self.bg_editor.step = Some(self.idx);
                     if name != self.background {
                         self.prev_background = self.background.clone();
                         self.background = name;
@@ -165,7 +243,7 @@ impl App {
                 }
                 Step::Fav { id, amount, is_set } => {
                     let old = *self.favs.get(&id).unwrap_or(&0);
-                    let new = if is_set { amount } else { old + amount }.clamp(0, 100);
+                    let new = if is_set { amount } else { old.saturating_add(amount) }.clamp(0, 100);
                     self.favs.insert(id.clone(), new);
                     let delta = new - old;
                     if delta != 0 {
@@ -214,7 +292,11 @@ impl App {
                     }
                     break;
                 }
-                Step::Choice(_) => break,
+                Step::Choice(_) => {
+                    self.skip = false;
+                    self.auto_timer = 0.0;
+                    break;
+                }
             }
         }
     }
@@ -236,17 +318,26 @@ impl App {
     }
 
     fn choose(&mut self, target: &str, now: f64) {
+        let title = self.current_choice().unwrap_or_default().into_iter()
+            .find(|(_, label)| label == target).map(|(title, _)| title)
+            .unwrap_or_else(|| target.to_owned());
         if let Some(&p) = self.script.labels.get(target) {
             self.idx = p;
+            self.skip = false;
             self.entered_idx = None;
-            self.backlog.push((String::new(), format!("★ 选择：{}", target)));
+            self.backlog.push((String::new(), format!("★ 选择：{}", title)));
             self.apply_until_text(now);
         }
     }
 
     fn restart(&mut self, now: f64) {
+        self.auto = false;
+        self.skip = false;
+        self.auto_timer = 0.0;
         self.idx = 0;
         self.entered_idx = None;
+        self.bg_editor = Default::default();
+        self.returns.clear();
         self.chars.clear();
         self.favs.clear();
         self.fav_popup = None;
@@ -257,12 +348,42 @@ impl App {
         self.apply_until_text(now);
     }
 
+    // 外部编辑和 F1 共用一个入口文件。只在本地没有修改时自动接收外部版本。
+    fn sync_entry(&mut self, save: bool) -> Result<(), String> {
+        let disk = match std::fs::read_to_string(&self.story_path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("读取入口剧本失败：{e}")),
+        };
+        let local = Some(&self.script_text);
+        if disk.as_ref() != self.saved_entry.as_ref() && disk.as_ref() != local {
+            if self.saved_entry.as_ref() != local {
+                return Err("磁盘和编辑器都有改动，已保留两份。请先复制编辑内容，再重新打开游戏合并。".into());
+            }
+            if save { return Err("入口文件已在外部修改，未覆盖。请点「重载并预览」。".into()); }
+            self.script_text = disk.clone().ok_or("入口剧本已移走，已保留编辑内容")?;
+        }
+        if save {
+            std::fs::write(&self.story_path, &self.script_text).map_err(|e| format!("保存失败：{e}"))?;
+            self.saved_entry = Some(self.script_text.clone());
+        } else {
+            self.saved_entry = disk;
+        }
+        Ok(())
+    }
+
     fn reload_script_from_text(&mut self, now: f64) {
-        match script::parse_script(&self.script_text) {
+        if let Err(e) = self.sync_entry(false) {
+            self.script_error = e;
+            return;
+        }
+        match script::parse_project(&self.story_path, &self.script_text) {
             Ok(s) => {
                 self.script_warnings = s.lint();
                 self.script = s;
                 self.script_error.clear();
+                self.textures.clear();
+                self.masks.clear();
                 self.restart(now);
                 self.status = if self.script_warnings.is_empty() {
                     "★ 剧本已重载，条规检查通过".into()
@@ -278,6 +399,12 @@ impl App {
 
     fn save_game(&mut self) {
         let mut s = format!("idx={}\nbackground={}\n", self.idx, self.background);
+        if let Some(i) = self.bg_editor.step {
+            s.push_str(&format!("bg_step={i}\n"));
+        }
+        for addr in &self.returns {
+            s.push_str(&format!("return={}\n", addr));
+        }
         for (id, c) in &self.chars {
             s.push_str(&format!("char {} {} {}\n", id, c.expr, c.pos));
         }
@@ -299,6 +426,11 @@ impl App {
             self.status = "★ 没有存档（save1.txt）".into();
             return;
         };
+        self.auto = false;
+        self.skip = false;
+        self.auto_timer = 0.0;
+        self.bg_editor = Default::default();
+        self.returns.clear();
         self.chars.clear();
         self.favs.clear();
         self.fav_popup = None;
@@ -306,6 +438,18 @@ impl App {
         for line in text.lines() {
             if let Some(v) = line.strip_prefix("idx=") {
                 self.idx = v.trim().parse().unwrap_or(0);
+            } else if let Some(v) = line.strip_prefix("bg_step=") {
+                if let Ok(i) = v.parse::<usize>() {
+                    if let Some(Step::Background(name)) = self.script.steps.get(i) {
+                        self.bg_editor.step = Some(i);
+                        self.background = name.clone();
+                        self.prev_background = name.clone();
+                    }
+                }
+            } else if let Some(v) = line.strip_prefix("return=") {
+                if let Ok(addr) = v.parse::<usize>() {
+                    if addr <= self.script.steps.len() { self.returns.push(addr); }
+                }
             } else if let Some(v) = line.strip_prefix("background=") {
                 self.background = v.trim().into();
                 self.prev_background = self.background.clone();
@@ -349,14 +493,18 @@ impl App {
         if let Some(v) = self.textures.get(key) {
             return v.clone();
         }
-        let loaded = std::fs::File::open(key).ok().and_then(|f| {
-            let img = image::ImageReader::new(std::io::BufReader::new(f))
-                .with_guessed_format()
-                .ok()?
-                .decode()
-                .ok()?;
+        let path = self.theme_path.parent().unwrap_or(std::path::Path::new(".")).join(key);
+        let bytes = match &mut self.package {
+            Some(pak) => pak.read(key),
+            None => std::fs::read(path).ok(),
+        };
+        let loaded = bytes.and_then(|data| {
+            let img = image::load_from_memory(&data).ok()?;
             let rgba = img.to_rgba8();
             let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+            if key.starts_with("assets/chars/") {
+                self.masks.insert(key.into(), rgba.pixels().map(|p| p[3] >= 32).collect());
+            }
             let color = egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw());
             Some((ctx.load_texture(key, color, egui::TextureOptions::default()), [w, h]))
         });
@@ -364,40 +512,23 @@ impl App {
         loaded
     }
 
-    fn bg_texture_candidates(&self) -> Vec<String> {
-        let name = &self.background;
-        if name.contains('/') || name.contains('\\') || name.contains('.') {
-            return vec![format!("assets/{}", name), name.clone()];
-        }
-        ["png", "jpg", "jpeg", "webp"]
-            .iter()
-            .map(|e| format!("assets/bg/{}.{}", name, e))
-            .collect()
-    }
     fn char_texture_candidates(&self, id: &str, expr: &str) -> Vec<String> {
         let mut v = vec![format!("assets/chars/{}_{}.png", id, expr)];
         for e in ["png", "jpg", "jpeg", "webp"] {
             v.push(format!("assets/chars/{}.{}", id, e));
         }
+        v.push(format!("assets/chars/{}_normal.png", id));
         v
-    }
-    fn find_bg_texture(&mut self, ctx: &egui::Context) -> Option<(TextureHandle, [usize; 2])> {
-        for c in self.bg_texture_candidates() {
-            if let Some(t) = self.get_texture(ctx, &c) {
-                return Some(t);
-            }
-        }
-        None
     }
     fn find_char_texture(
         &mut self,
         ctx: &egui::Context,
         id: &str,
         expr: &str,
-    ) -> Option<(TextureHandle, [usize; 2])> {
+    ) -> Option<(String, TextureHandle, [usize; 2])> {
         for c in self.char_texture_candidates(id, expr) {
-            if let Some(t) = self.get_texture(ctx, &c) {
-                return Some(t);
+            if let Some((handle, size)) = self.get_texture(ctx, &c) {
+                return Some((c, handle, size));
             }
         }
         None
@@ -414,7 +545,9 @@ impl eframe::App for App {
 
         // 打字机
         let speed = self.theme.typewriter_speed;
-        if speed > 0.0 && !self.fully_revealed() {
+        if speed <= 0.0 {
+            self.revealed = f32::MAX;
+        } else if !self.fully_revealed() {
             self.revealed += dt * speed;
             ctx.request_repaint();
         }
@@ -429,13 +562,18 @@ impl eframe::App for App {
             ctx.request_repaint();
         }
         // 自动播放 & 跳过
-        if self.auto && !self.is_end() && self.current_choice().is_none() && self.fully_revealed() {
+        if self.is_end() {
+            self.skip = false;
+            self.auto = false;
+        }
+        if self.auto && !self.music.open && !self.show_backlog && !self.show_editor && !self.is_end() && self.current_choice().is_none() && self.fully_revealed() {
+            ctx.request_repaint();
             self.auto_timer += dt;
             if self.auto_timer > 1.1 {
                 self.advance(now);
             }
         }
-        if self.skip && !self.is_end() && self.current_choice().is_none() {
+        if self.skip && !self.music.open && !self.show_backlog && !self.show_editor && !self.is_end() && self.current_choice().is_none() {
             for _ in 0..2000 {
                 self.revealed = 1e9;
                 let before = self.idx;
@@ -449,10 +587,13 @@ impl eframe::App for App {
 
         // 快捷键（文本框聚焦时把键盘让给输入框）
         if !ctx.wants_keyboard_input() {
-            if ctx.input(|i| i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter)) {
+            if !self.music.open && !self.show_backlog && ctx.input(|i| i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter)) {
                 self.advance(now);
             }
-            if ctx.input(|i| i.key_pressed(egui::Key::F1)) {
+            if ctx.input(|i| i.key_pressed(egui::Key::M)) {
+                self.music.toggle();
+            }
+            if CREATOR && ctx.input(|i| i.key_pressed(egui::Key::F1)) {
                 self.show_editor = !self.show_editor;
             }
             if ctx.input(|i| i.key_pressed(egui::Key::B)) {
@@ -460,12 +601,14 @@ impl eframe::App for App {
             }
         }
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.music.open = false;
             self.show_editor = false;
             self.show_backlog = false;
         }
         // 点击空白推进（选项/面板打开时不推）
         if ctx.input(|i| i.pointer.primary_clicked())
             && !self.show_editor
+            && !self.music.open
             && !self.show_backlog
             && self.current_choice().is_none()
             && !self.is_end()
@@ -487,9 +630,10 @@ impl eframe::App for App {
             })
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Rust Galgame Engine ★").strong().color(self.theme.accent).size(16.0));
+                    ui.label(RichText::new(TITLE).strong().color(self.theme.accent).size(16.0));
                     if ui.button("回顾 B").clicked() { self.show_backlog = !self.show_backlog; }
-                    if ui.button(if self.show_editor { "UI编辑器 开" } else { "UI编辑器 F1" }).clicked() {
+                    if ui.button("歌单 M").clicked() { self.music.toggle(); }
+                    if CREATOR && ui.button(if self.show_editor { "UI编辑器 开" } else { "UI编辑器 F1" }).clicked() {
                         self.show_editor = !self.show_editor;
                     }
                     if ui.button(if self.auto { "自动 ▶" } else { "自动" }).clicked() { self.auto = !self.auto; }
@@ -504,22 +648,32 @@ impl eframe::App for App {
             });
 
         // ---------- 右侧编辑器（UI 模板 + 剧本） ----------
-        if self.show_editor {
+        if CREATOR && self.show_editor {
             egui::SidePanel::right("editor")
                 .default_width(340.0)
                 .show(ctx, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| {
+                        if ui.button("导出玩家版（已保存内容）").clicked() {
+                            let root = self.theme_path.parent().unwrap();
+                            let out = (1..).map(|i| root.join(format!("玩家版-{i}"))).find(|p| !p.exists()).unwrap();
+                            let player = std::env::current_exe().unwrap().with_file_name("rust-galgame-engine.exe");
+                            self.status = match package::export(&self.story_path, root, &out, &player) {
+                                Ok(()) => format!("已导出到 {}", out.file_name().unwrap().to_string_lossy()),
+                                Err(e) => format!("导出失败：{e}"),
+                            };
+                        }
+                        self.background_panel(ui);
                         ui.heading("UI 模板编辑器 ★");
                         ui.label("拖动即时预览；满意后保存到 theme.toml");
                         ui.separator();
                         ui.label(RichText::new("一键预设").strong());
                         egui::Grid::new("presets").num_columns(3).show(ui, |ui| {
-                            for (name, preset) in Theme::presets() {
+                            for (i, (name, preset)) in Theme::presets().into_iter().enumerate() {
                                 if ui.button(name).clicked() {
                                     self.theme = preset;
                                     self.status = format!("★ 已应用预设：{}", name);
                                 }
-                                if name == "暗夜紫" || name == "奶油橘" {} // grid 自动换行占位
+                                if i % 3 == 2 { ui.end_row(); }
                             }
                         });
                         // themes/ 目录里的模板文件：丢 .toml 进去就会出现在这里
@@ -580,7 +734,30 @@ impl eframe::App for App {
                         }
                         ui.separator();
                         ui.label(RichText::new("剧本编辑器").strong());
-                        ui.label("改完点重载 = 立刻从头预览，不用重启游戏");
+                        ui.label("重载会保留编辑框里的改动，重新读取支线和图片。");
+                        ui.collapsing("跳到故事线", |ui| {
+                            ui.label("按上次重载的内容预览，保留当前场景和好感度，清空返回记录。");
+                            let mut labels: Vec<_> = self.script.labels.iter().collect();
+                            labels.sort_by_key(|(_, idx)| **idx);
+                            let mut selected = None;
+                            for (name, &idx) in labels {
+                                let loc = self.script.location(self.script.step_lines[idx]);
+                                if ui.button(format!("▶ {} · {}", name, loc)).clicked() {
+                                    selected = Some(idx);
+                                }
+                            }
+                            if let Some(idx) = selected {
+                                self.auto = false;
+                                self.skip = false;
+                                self.idx = idx;
+                                self.entered_idx = None;
+                                self.returns.clear();
+                                self.apply_until_text(now);
+                            }
+                        });
+                        ui.collapsing("剧本速查", |ui| {
+                            ui.monospace("face yuki shy     换表情\ncall memory       插入支线\nreturn            返回调用处\njump ending       跳转\nend               结束全剧\ninclude routes/weekend.txt");
+                        });
                         ui.label(RichText::new("当前好感度（改剧本 fav 行，这里只读）").strong());
                         if self.favs.is_empty() {
                             ui.label(RichText::new("暂无：所有角色默认 0").small());
@@ -608,10 +785,13 @@ impl eframe::App for App {
                             ui.label(RichText::new(w).color(Color32::from_rgb(255, 200, 90)).size(12.0));
                         }
                         ui.horizontal(|ui| {
-                            if ui.button("保存到 story.txt").clicked() {
-                                match std::fs::write(&self.story_path, &self.script_text) {
-                                    Ok(_) => self.status = "★ story.txt 已保存".into(),
-                                    Err(e) => self.status = format!("保存失败：{}", e),
+                            if ui.button("保存入口剧本").clicked() {
+                                match self.sync_entry(true) {
+                                    Ok(_) => {
+                                        self.script_error.clear();
+                                        self.status = "★ 入口剧本已保存".into();
+                                    }
+                                    Err(e) => self.script_error = e,
                                 }
                             }
                             if ui.button("★ 重载并预览").clicked() {
@@ -625,7 +805,12 @@ impl eframe::App for App {
                 });
         }
 
+        if !self.show_editor {
+            self.bg_editor.close();
+        }
+
         // ---------- 主画面 ----------
+        let stage_rect = ctx.available_rect();
         egui::CentralPanel::default()
             .frame(egui::Frame { fill: Color32::BLACK, ..Default::default() })
             .show(ctx, |ui| {
@@ -639,12 +824,12 @@ impl eframe::App for App {
                     1.0
                 };
                 let prev_name = self.prev_background.clone();
-                let cur_name = self.background.clone();
+                let cur_name = self.bg_editor.preview.clone().unwrap_or_else(|| self.background.clone());
                 if fade < 1.0 && prev_name != cur_name {
                     let prev_tex = self.find_named_bg_texture(ctx, &prev_name);
                     draw_background(&painter, rect, &prev_name, prev_tex, 1.0);
                 }
-                let cur_tex = self.find_bg_texture(ctx);
+                let cur_tex = self.find_named_bg_texture(ctx, &cur_name);
                 draw_background(&painter, rect, &cur_name, cur_tex, fade);
 
                 // 压暗背景（让对话框更清晰），程度在主题里调
@@ -666,13 +851,25 @@ impl eframe::App for App {
                 let char_list: Vec<(String, CharState)> =
                     self.chars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
                 let bottom_y = rect.bottom() - self.theme.textbox_height * 0.35;
+                let pointer = ctx.pointer_hover_pos().filter(|p| {
+                    rect.contains(*p) && !self.music.open && !self.show_backlog && self.current_choice().is_none()
+                        && (self.is_end() || p.y < rect.bottom() - self.theme.textbox_height - self.theme.textbox_margin)
+                });
                 for (id, c) in &char_list {
                     let speaking = speaker_lower
                         .as_ref()
                         .map(|s| s == &id.to_lowercase())
                         .unwrap_or(false);
                     let tex = self.find_char_texture(ctx, id, &c.expr);
-                    draw_character(&painter, rect, bottom_y, id, c, speaking, tex, now, self.theme.animations);
+                    draw_character(&painter, rect, bottom_y, id, c, speaking, tex, now,
+                        self.theme.animations, |key, r, size| {
+                            let p = pointer?;
+                            if !sprite_hit(r, size, self.masks.get(key)?, p) { return None; }
+                            let specific = format!("assets/chars/{}_{}_touch.png", id, c.expr);
+                            self.get_texture(ctx, &specific)
+                                .or_else(|| self.get_texture(ctx, &format!("assets/chars/{}_touch.png", id)))
+                                .map(|(handle, _)| handle)
+                        });
                 }
 
                 // 好感度变化飘字（1.8 秒淡出；只用主色，不加多余装饰，样式归创作者）
@@ -700,12 +897,12 @@ impl eframe::App for App {
             });
 
         // ---------- 选项 ----------
-        if let Some(options) = self.current_choice() {
+        if let Some(options) = self.current_choice().filter(|_| !self.music.open) {
             let radius = self.theme.corner_radius;
             let fill = self.theme.textbox_fill();
             let mut chosen: Option<String> = None;
             Area::new(Id::new("choices"))
-                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .anchor(Align2::CENTER_CENTER, stage_rect.center() - ctx.screen_rect().center())
                 .show(ctx, |ui| {
                     // 平板选项：无外框无描边，按钮和对话框同底色，画面只剩字
                     egui::Frame {
@@ -743,11 +940,10 @@ impl eframe::App for App {
                     .collect();
                 let accent = self.theme.accent;
                 let th = self.theme.clone();
-                let screen_w = ctx.screen_rect().width();
-                let editor_w: f32 = if self.show_editor { 340.0 } else { 0.0 };
-                let width = (screen_w - editor_w - th.textbox_margin * 2.0).max(280.0);
+                let stage = stage_rect;
+                let width = (stage.width() - th.textbox_margin * 2.0).max(100.0);
                 Area::new(Id::new("textbox"))
-                    .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -th.textbox_margin))
+                    .anchor(Align2::CENTER_BOTTOM, Vec2::new(stage.center().x - ctx.screen_rect().center().x, -th.textbox_margin))
                     .show(ctx, |ui| {
                         ui.set_width(width);
                         ui.set_height(th.textbox_height);
@@ -758,6 +954,8 @@ impl eframe::App for App {
                             ..Default::default()
                         }
                         .show(ui, |ui| {
+                            // 文字逐字显示时也要撑满背景，避免底框随字数跳动。
+                            ui.set_min_size(Vec2::new(width - 40.0, th.textbox_height - 40.0));
                             if let Some(name) = &speaker {
                                 // 名字只是一行主色字，不做胶囊色块
                                 ui.label(
@@ -790,10 +988,10 @@ impl eframe::App for App {
         }
 
         // ---------- 结尾 ----------
-        if self.is_end() {
+        if self.is_end() && !self.music.open {
             let accent = self.theme.accent;
             Area::new(Id::new("the_end"))
-                .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+                .anchor(Align2::CENTER_CENTER, stage_rect.center() - ctx.screen_rect().center())
                 .show(ctx, |ui| {
                     egui::Frame {
                         fill: self.theme.textbox_fill(),
@@ -820,6 +1018,8 @@ impl eframe::App for App {
                     });
                 });
         }
+
+        self.music.update(ctx);
 
         // ---------- 回顾 ----------
         if self.show_backlog {
@@ -860,13 +1060,7 @@ impl App {
         ctx: &egui::Context,
         name: &str,
     ) -> Option<(TextureHandle, [usize; 2])> {
-        let candidates: Vec<String> =
-            if name.contains('/') || name.contains('\\') || name.contains('.') {
-                vec![format!("assets/{}", name), name.to_string()]
-            } else {
-                ["png", "jpg", "jpeg", "webp"].iter().map(|e| format!("assets/bg/{}.{}", name, e)).collect()
-            };
-        for c in candidates {
+        for c in background::candidates(name) {
             if let Some(t) = self.get_texture(ctx, &c) {
                 return Some(t);
             }
@@ -998,6 +1192,14 @@ fn expr_face(expr: &str) -> &'static str {
     }
 }
 
+// 始终检测原表情的轮廓，触碰图尺寸或姿势变化时也不会反复切换。
+fn sprite_hit(r: Rect, [w, h]: [usize; 2], mask: &[bool], p: Pos2) -> bool {
+    if !r.contains(p) { return false; }
+    let x = ((p.x - r.left()) / r.width() * w as f32) as usize;
+    let y = ((p.y - r.top()) / r.height() * h as f32) as usize;
+    x < w && y < h && mask.get(y * w + x).copied().unwrap_or(false)
+}
+
 fn draw_character(
     painter: &egui::Painter,
     area: Rect,
@@ -1005,9 +1207,10 @@ fn draw_character(
     id: &str,
     c: &CharState,
     speaking: bool,
-    tex: Option<(TextureHandle, [usize; 2])>,
+    tex: Option<(String, TextureHandle, [usize; 2])>,
     now: f64,
     animations: bool,
+    touch: impl FnOnce(&str, Rect, [usize; 2]) -> Option<TextureHandle>,
 ) {
     let frac = match c.pos.to_lowercase().as_str() {
         "left" | "左" => 0.26,
@@ -1020,7 +1223,7 @@ fn draw_character(
     let dim = if speaking { 1.0f32 } else { 0.62 };
     let span_h = (bottom_y - area.top()).max(200.0);
 
-    if let Some((handle, [w, h])) = tex {
+    if let Some((key, handle, [w, h])) = tex {
         let slot_h = (span_h * 0.92).min(520.0);
         let aspect = h as f32 / (w as f32).max(1.0);
         let slot_w = slot_h / aspect.max(0.05);
@@ -1028,6 +1231,7 @@ fn draw_character(
             Pos2::new(cx, bottom_y - slot_h / 2.0 + slide),
             Vec2::new(slot_w, slot_h),
         );
+        let handle = touch(&key, r, [w, h]).unwrap_or(handle);
         painter.image(
             handle.id(),
             r,
@@ -1113,35 +1317,7 @@ fn load_system_cjk_font(ctx: &egui::Context) {
 }
 
 /// --new 建新游戏时落盘的最小剧本模板：跟着注释改就能写。
-const NEW_GAME_STORY: &str = "\
-# 新游戏剧本模板（条规见同目录或引擎 docs/RULES.md）
-# 命名条规：label、角色 id、bg 名一律小写蛇形，如 heroine_a / route_a / sunset
-bg sunset
-char hero normal center
-
-narrate 这里写故事开头，一句一行。
-Hero: 你好，我是主角。把这行改成你的台词。
-
-choice:
-  - 走左边 -> route_left
-  - 走右边 -> route_right
-
-label route_left:
-bg park
-fav hero +2
-Hero: 左边这条路，讲 A 分支的剧情……
-jump ending
-
-label route_right:
-bg night
-Hero: 右边这条路，讲 B 分支的剧情……
-jump ending
-
-label ending:
-bg sunset
-Hero: 两个分支最后汇到这里。继续往下写就好。
-narrate —— 未完待续 ——
-";
+const NEW_GAME_STORY: &str = include_str!("../templates/story.txt");
 
 /// --new <文件夹>：建一个能直接跑的新游戏骨架，绝不覆盖已有 story.txt。
 fn scaffold_new_game(dir: &std::path::Path) -> Result<(), String> {
@@ -1149,21 +1325,40 @@ fn scaffold_new_game(dir: &std::path::Path) -> Result<(), String> {
     if story.exists() {
         return Err(format!("{} 已经有 story.txt，不覆盖（换个文件夹名）", dir.display()));
     }
-    std::fs::create_dir_all(dir.join("assets/bg")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(dir.join("assets/chars")).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(dir.join("themes")).map_err(|e| e.to_string())?;
+    for (folder, hint) in [
+        ("assets", "背景图放 bg，人物透明 PNG 放 chars。"),
+        ("assets/music", include_str!("../assets/music/README.md")),
+        ("assets/bg", include_str!("../assets/bg/README.md")),
+        ("assets/chars", "主角立绘用 hero.png，鼠标触碰用 hero_touch.png。两张透明图保持相同位置和尺寸。"),
+        ("themes", include_str!("../themes/README.md")),
+        ("routes", "支线文件放这里。在 story.txt 最后写 end，再另起一行写 include routes/文件名.txt。用 jump 标签名 进入支线。"),
+    ] {
+        let path = dir.join(folder);
+        std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        let readme = path.join("README.md");
+        if !readme.exists() {
+            std::fs::write(readme, hint).map_err(|e| e.to_string())?;
+        }
+    }
     std::fs::write(&story, NEW_GAME_STORY).map_err(|e| e.to_string())?;
     Theme::default().save(&dir.join("theme.toml")).map_err(|e| e.to_string())?;
-    std::fs::write(
-        dir.join("assets/README.md"),
-        "素材放这里：bg/<背景名>.png、chars/<角色id>.png。命名小写蛇形，跟剧本对上即可。",
-    )
-    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if CREATOR && args.get(1).map(String::as_str) == Some("--export") {
+        let Some(out) = args.get(2) else { eprintln!("请指定新的导出目录"); std::process::exit(2) };
+        if let Err(e) = package::export("story.txt".as_ref(), ".".as_ref(), out.as_ref(), "rust-galgame-engine.exe".as_ref()) {
+            eprintln!("导出失败：{e}");
+            std::process::exit(2);
+        }
+        return Ok(());
+    }
+    // 发布包始终从 game.pak 播放，不接受编辑或剧本路径参数。
+    let args = if !CREATOR && std::env::current_exe().is_ok_and(|p| p.with_file_name("game.pak").exists()) {
+        Vec::new()
+    } else { args };
     // 创作者工具：--new <文件夹> 建新游戏骨架并退出，不开窗口
     if let Some(pos) = args.iter().position(|a| a == "--new") {
         let Some(name) = args.get(pos + 1) else {
@@ -1173,8 +1368,8 @@ fn main() -> eframe::Result<()> {
         match scaffold_new_game(std::path::Path::new(name)) {
             Ok(()) => {
                 println!("已新建游戏骨架：{}", name);
-                println!("下一步：{}/rust-galgame-engine.exe 双击运行（或把 exe 拷进该文件夹再双击）", name);
-                println!("改 {}/story.txt 写剧本，按 F1 用编辑器调 UI 并预览。", name);
+                println!("下一步：把 rust-galgame-engine.exe 复制到 {} 文件夹，再双击运行。", name);
+                println!("改 {}/story.txt 写剧本，用创作者版预览。", name);
                 return Ok(());
             }
             Err(e) => {
@@ -1192,7 +1387,7 @@ fn main() -> eframe::Result<()> {
             .cloned()
             .unwrap_or_else(|| "story.txt".to_string());
         match std::fs::read_to_string(&path) {
-            Ok(text) => match script::parse_script(&text) {
+            Ok(text) => match script::parse_project(std::path::Path::new(&path), &text) {
                 Ok(s) => {
                     println!("OK: {} 步，{} 个 label：{:?}", s.steps.len(), s.labels.len(), s.labels.keys().collect::<Vec<_>>());
                     let warns = s.lint();
@@ -1219,17 +1414,129 @@ fn main() -> eframe::Result<()> {
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Rust Galgame Engine ★")
+            .with_title(TITLE)
             .with_inner_size([1280.0, 760.0])
             .with_min_inner_size([800.0, 500.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "Rust Galgame Engine",
+        TITLE,
         options,
         Box::new(|cc| {
             load_system_cjk_font(&cc.egui_ctx);
             Ok(Box::new(App::new(cc)))
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(src: &str) -> App {
+        let path = PathBuf::from("story.txt");
+        let script = script::parse_project(&path, src).unwrap();
+        let mut app = App::from_script(path, PathBuf::new(), Theme::default(), src.into(), String::new(), script);
+        app.apply_until_text(0.0);
+        app
+    }
+
+    fn next(app: &mut App) {
+        app.revealed = f32::MAX;
+        app.advance(1.0);
+    }
+
+    #[test]
+    fn all_routes_finish_and_return_to_their_own_scene() {
+        for (route, expected) in [("library", "两个人的周末"), ("park", "笑声"), ("classroom", "小小的伞")] {
+            let mut app = game(include_str!("../story.txt"));
+            for _ in 0..20 {
+                if app.current_choice().is_some() { break; }
+                next(&mut app);
+            }
+            assert!(app.current_choice().unwrap().iter().any(|(_, t)| t == route));
+            app.choose(route, 0.0);
+            for _ in 0..20 {
+                if app.is_end() { break; }
+                next(&mut app);
+            }
+            assert!(app.is_end() && app.script_error.is_empty());
+            assert!(app.backlog.iter().any(|(_, t)| t.starts_with(expected)));
+            assert_eq!(app.favs.get("yuki").copied().unwrap_or(0), if route == "classroom" { 0 } else { 5 });
+        }
+    }
+
+    #[test]
+    fn skipping_stops_at_menu_and_restart_pauses_playback() {
+        let mut app = game(include_str!("../story.txt"));
+        app.skip = true;
+        for _ in 0..10 {
+            if app.current_choice().is_some() { break; }
+            next(&mut app);
+        }
+        assert!(!app.skip);
+        app.choose("classroom", 0.0);
+        assert!(app.backlog.last().unwrap().1.contains("雨"));
+        assert!(app.backlog.iter().any(|(_, line)| line.contains("先回教室拿伞")));
+        app.auto = true;
+        app.skip = true;
+        app.restart(1.0);
+        assert!(!app.auto && !app.skip);
+    }
+
+    #[test]
+    fn nested_save_restores_stack_and_face() {
+        let mut app = game("char a normal left\ncall one\n主线\nend\nlabel one:\ncall two\n支线\nreturn\nlabel two:\nface a shy\n回忆\nreturn");
+        let dir = PathBuf::from(format!("target/test-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        app.story_path = dir.join("story.txt");
+        app.save_game();
+        assert!(app.status.contains("已存档"));
+        app.returns.clear();
+        app.chars.clear();
+        app.load_game(0.0);
+        assert_eq!(app.chars["a"].expr, "shy");
+        assert_eq!(app.chars["a"].pos, "left");
+        next(&mut app);
+        assert_eq!(app.current_text().unwrap().1, "支线");
+        next(&mut app);
+        assert_eq!(app.current_text().unwrap().1, "主线");
+        next(&mut app);
+        assert!(app.is_end());
+    }
+
+    #[test]
+    fn external_edits_reload_without_overwriting_local_changes() {
+        let mut app = game("原文");
+        let p = PathBuf::from(format!("target/story-sync-{}.txt", std::process::id()));
+        app.story_path = p.clone();
+        std::fs::write(&p, "外部更新").unwrap();
+        assert!(app.sync_entry(true).is_err());
+        app.reload_script_from_text(0.0);
+        assert_eq!(app.current_text().unwrap().1, "外部更新");
+        app.script_text = "本地修改".into();
+        std::fs::write(&p, "外部再改").unwrap();
+        assert!(app.sync_entry(false).is_err());
+        assert!(app.sync_entry(true).is_err());
+        assert_eq!(app.script_text, "本地修改");
+        assert_eq!(std::fs::read_to_string(p).unwrap(), "外部再改");
+    }
+
+    #[test]
+    fn bad_routes_and_cycles() {
+        for src in ["call unknown", "face a", "menu:\n    \"A\":\n    jump x\nlabel x:"] {
+            assert!(script::parse_script(src).is_err());
+        }
+        for src in ["label x:\njump x", "label x:\ncall x"] {
+            let app = game(src);
+            assert!(app.is_end() && !app.script_error.is_empty());
+        }
+    }
+
+    #[test]
+    fn transparent_pixels_and_edges_do_not_trigger_touch() {
+        let r = Rect::from_min_size(Pos2::new(10., 20.), Vec2::new(100., 100.));
+        let hit = |x, y| sprite_hit(r, [2, 2], &[false, true, true, false], Pos2::new(x, y));
+        assert!(!hit(15., 25.) && hit(90., 25.) && !hit(110., 20.) && !hit(9., 20.));
+    }
 }

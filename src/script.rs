@@ -16,6 +16,10 @@ pub enum Step {
     /// (选项文字, 目标 label)
     Choice(Vec<(String, String)>),
     Jump(String),
+    Call(String),
+    Return,
+    End,
+    Face { id: String, expr: String },
     Label(String),
     /// 好感度：is_set=true 时 amount 是设为的值，否则是增量（可负），运行时夹在 0~100
     Fav { id: String, amount: i32, is_set: bool },
@@ -28,9 +32,46 @@ pub struct Script {
     pub labels: HashMap<String, usize>,
     /// 每步对应的源码行号（1 起），报错和条规提醒用，创作者不用数步数
     pub step_lines: Vec<usize>,
+    sources: Vec<(String, usize)>,
 }
 
 impl Script {
+    pub fn location(&self, line: usize) -> String {
+        match self.sources.get(line.saturating_sub(1)) {
+            Some((file, n)) => format!("{} 第{}行", file, n),
+            None => format!("第{}行", line),
+        }
+    }
+
+    /// 仅替换实际执行过的那条 bg，保留其余文本、缩进和换行符。
+    pub fn save_background(&mut self, entry: &std::path::Path, editor: &mut String,
+                           step: usize, name: &str) -> Result<(), String> {
+        let changed = "剧本已变动，请先保存修改并重新载入剧本";
+        let line = *self.step_lines.get(step).ok_or(changed)?;
+        let (file, n) = self.sources.get(line - 1).ok_or(changed)?;
+        let Some(Step::Background(old)) = self.steps.get(step) else { return Err(changed.into()) };
+        let path = entry.with_file_name(file);
+        let mut text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        if path == entry && &text != editor { return Err(changed.into()); }
+        let current = parse_project(entry, editor)?;
+        if current.steps != self.steps || current.sources != self.sources {
+            return Err(changed.into());
+        }
+        let mut rows = text.split_inclusive('\n');
+        let offset: usize = rows.by_ref().take(n - 1).map(str::len).sum();
+        let row = rows.next().ok_or(changed)?;
+        let cmd = row.trim();
+        if cmd.strip_prefix("bg ").map(|s| s.trim().trim_matches('"')) != Some(old.as_str()) {
+            return Err(changed.into());
+        }
+        let start = offset + row.len() - row.trim_start().len();
+        text.replace_range(start..start + cmd.len(), &format!("bg {}", name));
+        std::fs::write(&path, &text).map_err(|e| e.to_string())?;
+        if path == entry { *editor = text; }
+        self.steps[step] = Step::Background(name.to_owned());
+        Ok(())
+    }
+
     /// 条规检查（docs/RULES.md）：语法能跑通不算完，顺手把常见写错提醒出来。
     /// 只提醒不拦截；每条带行号，按行号排序。
     pub fn lint(&self) -> Vec<String> {
@@ -42,7 +83,7 @@ impl Script {
         let mut targeted: HashSet<&str> = HashSet::new();
         for s in &self.steps {
             match s {
-                Step::Jump(t) => { targeted.insert(t.as_str()); }
+                Step::Jump(t) | Step::Call(t) => { targeted.insert(t.as_str()); }
                 Step::Choice(opts) => { for (_, t) in opts { targeted.insert(t.as_str()); } }
                 Step::IfFav { target, .. } => { targeted.insert(target.as_str()); }
                 _ => {}
@@ -64,7 +105,7 @@ impl Script {
             }
         }
 
-        let mut blocked = false; // 在 jump/choice 之后、下一个 label 之前
+        let mut blocked = false; // 在 jump/choice/call/if 之后、下一个 label 之前
         let mut blocked_warned = false;
         for (i, s) in self.steps.iter().enumerate() {
             let ln = line_of(i);
@@ -81,7 +122,8 @@ impl Script {
                             "label 建议小写蛇形命名（a-z0-9_），如 {} -> {}", name, name.to_lowercase().replace('-', "_"))));
                     }
                 }
-                Step::Jump(_) => { blocked = true; blocked_warned = false; }
+                Step::Call(_) | Step::Face { .. } => {}
+                Step::Jump(_) | Step::Return | Step::End => { blocked = true; blocked_warned = false; }
                 Step::Choice(opts) => {
                     if opts.len() < 2 {
                         out.push((ln, "choice 只有一个选项，要么补一个，要么直接写台词/Narrate".into()));
@@ -89,13 +131,9 @@ impl Script {
                     blocked = true;
                     blocked_warned = false;
                 }
-                Step::Background(name) => {
-                    if name.chars().any(|c| c.is_ascii_uppercase() || c == ' ') {
-                        out.push((ln, format!(
-                            "bg 名 {} 建议全小写、无空格，素材文件名才好对上", name)));
-                    }
+                Step::Background(_) => {
                     if blocked && !blocked_warned {
-                        out.push((ln, "这步在 jump/choice 之后到不了（缺 label 或多写了内容）".into()));
+                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
                         blocked_warned = true;
                     }
                 }
@@ -105,7 +143,7 @@ impl Script {
                             "角色 id {} 建议全小写（a-z0-9_），立绘文件 chars/{}.png 才好对上", id, id.to_lowercase())));
                     }
                     if blocked && !blocked_warned {
-                        out.push((ln, "这步在 jump/choice 之后到不了（缺 label 或多写了内容）".into()));
+                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
                         blocked_warned = true;
                     }
                 }
@@ -119,7 +157,7 @@ impl Script {
                         out.push((ln, format!("好感度 id {} 建议全小写（a-z0-9_），要和 char 的 id 对上", id)));
                     }
                     if blocked && !blocked_warned {
-                        out.push((ln, "这步在 jump/choice 之后到不了（缺 label 或多写了内容）".into()));
+                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
                         blocked_warned = true;
                     }
                 }
@@ -136,7 +174,7 @@ impl Script {
                         out.push((ln, "这句超过 120 字，对话框要翻很久，建议拆成两行".into()));
                     }
                     if blocked && !blocked_warned {
-                        out.push((ln, "这步在 jump/choice 之后到不了（缺 label 或多写了内容）".into()));
+                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
                         blocked_warned = true;
                     }
                 }
@@ -149,8 +187,53 @@ impl Script {
             }
         }
         out.sort_by_key(|(ln, _)| *ln);
-        out.into_iter().map(|(ln, m)| format!("第{}行：{}", ln, m)).collect()
+        out.into_iter().map(|(ln, m)| format!("{}：{}", self.location(ln), m)).collect()
     }
+}
+
+/// 入口文件按顺序展开支线，保留文件名和原始行号供编辑器定位。
+pub fn parse_project(path: &std::path::Path, text: &str) -> Result<Script, String> {
+    parse_expanded(path, text).map(|(script, _)| script)
+}
+
+pub fn parse_expanded(path: &std::path::Path, text: &str) -> Result<(Script, String), String> {
+    let mut expanded = String::new();
+    let mut sources = Vec::new();
+    let root = path.parent().unwrap_or(std::path::Path::new("."));
+    let entry = path.file_name().unwrap_or_default().to_string_lossy();
+    for (i, line) in text.lines().enumerate() {
+        if let Some(name) = line.trim().strip_prefix("include ") {
+            let name = name.trim().trim_matches('"');
+            let file = std::path::Path::new(name);
+            if name.is_empty() || !file.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+                return Err(format!("第{}行：include 请使用项目内的相对路径", i + 1));
+            }
+            let data = std::fs::read_to_string(root.join(file))
+                .map_err(|e| format!("第{}行：读取 {} 失败：{}", i + 1, name, e))?;
+            for (j, sub) in data.lines().enumerate() {
+                if sub.trim().starts_with("include ") {
+                    return Err(format!("{} 第{}行：只允许入口剧本使用 include", name, j + 1));
+                }
+                sources.push((name.to_owned(), j + 1));
+                expanded.push_str(sub);
+                expanded.push('\n');
+            }
+        } else {
+            sources.push((entry.to_string(), i + 1));
+            expanded.push_str(line);
+            expanded.push('\n');
+        }
+    }
+    let mut script = parse_script(&expanded).map_err(|e| {
+        if let Some((num, msg)) = e.strip_prefix('第').and_then(|v| v.split_once("行：")) {
+            if let Some((file, n)) = num.parse::<usize>().ok().and_then(|k| sources.get(k.checked_sub(1)?)) {
+                return format!("{} 第{}行：{}", file, n, msg);
+            }
+        }
+        e
+    })?;
+    script.sources = sources;
+    Ok((script, expanded))
 }
 
 pub fn parse_script(text: &str) -> Result<Script, String> {
@@ -173,6 +256,7 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
             let name = name.trim();
             if name.starts_with("label ") {
                 let name = name["label ".len()..].trim();
+                if name.is_empty() { return Err(format!("第{}行：label 缺少名字", lineno)); }
                 if labels.contains_key(name) {
                     return Err(format!("第{}行：label 重复：{}", lineno, name));
                 }
@@ -181,6 +265,36 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
                 steps.push(Step::Label(name.to_string()));
                 continue;
             }
+        }
+
+        // menu 的每项只做一次跳转，复用 choice 的运行逻辑。
+        if line == "menu:" {
+            let mut options = Vec::new();
+            let indent = lines[i - 1].len() - lines[i - 1].trim_start().len();
+            let bad = |n| format!("第{}行：menu 下缩进写 \"选项\":，下一行再缩进写 jump 标签", n);
+            while i < lines.len() {
+                let item = lines[i].trim();
+                if item.is_empty() || item.starts_with('#') || item.starts_with("//") {
+                    i += 1;
+                    continue;
+                }
+                let depth = lines[i].len() - lines[i].trim_start().len();
+                if depth <= indent { break; }
+                let title = item.strip_suffix(':').map(str::trim)
+                    .and_then(|v| v.strip_prefix('"')).and_then(|v| v.strip_suffix('"'))
+                    .filter(|v| !v.trim().is_empty()).ok_or_else(|| bad(i + 1))?;
+                i += 1;
+                let next = lines.get(i).ok_or_else(|| bad(i))?;
+                if next.len() - next.trim_start().len() <= depth { return Err(bad(i + 1)); }
+                let dest = next.trim().strip_prefix("jump ").map(str::trim)
+                    .filter(|v| !v.is_empty()).ok_or_else(|| bad(i + 1))?;
+                options.push((title.to_owned(), dest.to_owned()));
+                i += 1;
+            }
+            if options.is_empty() { return Err(bad(lineno)); }
+            step_lines.push(lineno);
+            steps.push(Step::Choice(options));
+            continue;
         }
 
         // choice:  后面跟若干行 "  - 文字 -> label"
@@ -215,6 +329,23 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         let rest = parts.next().unwrap_or("").trim();
 
         match cmd {
+            "face" => {
+                let args: Vec<_> = rest.split_whitespace().collect();
+                let [id, expr] = args.as_slice() else {
+                    return Err(format!("第{}行：用法 face 角色id 表情", lineno));
+                };
+                step_lines.push(lineno);
+                steps.push(Step::Face { id: id.to_string(), expr: expr.to_string() });
+            }
+            "call" if !rest.is_empty() => {
+                step_lines.push(lineno);
+                steps.push(Step::Call(rest.into()));
+            }
+            "return" | "end" if rest.is_empty() => {
+                step_lines.push(lineno);
+                steps.push(if cmd == "return" { Step::Return } else { Step::End });
+            }
+            "call" | "return" | "end" => return Err(format!("第{}行：用法 call 标签、return 或 end", lineno)),
             "bg" if !rest.is_empty() => { step_lines.push(lineno); steps.push(Step::Background(rest.trim_matches('"').into())); }
             "char" => {
                 let mut it = rest.split_whitespace();
@@ -273,6 +404,9 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
     for (n, s) in steps.iter().enumerate() {
         let ln = step_lines.get(n).copied().unwrap_or(n + 1);
         match s {
+            Step::Call(t) if !labels.contains_key(t) => {
+                return Err(format!("第{}行：call 目标不存在：{}", ln, t));
+            }
             Step::Jump(t) if !labels.contains_key(t) => {
                 return Err(format!("第{}行：jump 目标不存在：{}", ln, t));
             }
@@ -290,7 +424,7 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         }
     }
 
-    Ok(Script { steps, labels, step_lines })
+    Ok(Script { steps, labels, step_lines, sources: Vec::new() })
 }
 
 /// "Yuki: 你好" / "Yuki：你好" → (名字, 台词)。

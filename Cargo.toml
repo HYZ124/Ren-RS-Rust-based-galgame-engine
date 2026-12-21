@@ -5,8 +5,13 @@ edition = "2021"
 description = "简单粗暴、流畅的 Rust 视觉小说引擎：纯文本脚本 + 游戏内 UI 编辑器"
 
 [dependencies]
+zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
 eframe = "0.29"
 image = "0.25"
+rodio = { version = "0.20.1", default-features = false, features = ["mp3"] }
+
+[features]
+creator = []
 
 [profile.release]
 opt-level = 3

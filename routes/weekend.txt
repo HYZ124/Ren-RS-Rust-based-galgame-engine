@@ -1,0 +1,40 @@
+label library:
+    bg library
+    face yuki shy
+    Yuki: 图书馆安静，适合……两个人一起看书。
+    face alice happy
+    Alice: 诶？！那、那我也要去！
+    call bookmark
+    两个人的周末，就这样悄悄开始了。
+    jump ending
+
+label park:
+    bg park
+    face yuki happy
+    face alice normal
+    Yuki: 公园的风好舒服，头发都要飞起来了～
+    Alice: 嘿嘿，被风吹乱了啦。
+    call bookmark
+    笑声在树叶之间，轻轻地飘着。
+    jump ending
+
+label classroom:
+    bg classroom
+    face yuki surprise
+    face alice happy
+    Yuki: 外面下雨啦！还好伞带了。
+    Alice: 那我们一起撑一把伞回去吧？
+    小小的伞下，藏着大大的心事。
+    jump ending
+
+# 图书馆和公园共用这段，演完各自接着走。
+label bookmark:
+    Alice 从口袋里取出一枚压着樱花的书签。
+    face alice shy
+    Alice: 上次你说，想把春天夹在书里。我试着做了一枚。
+    face yuki surprise
+    Yuki: 你还记得呀……
+    fav yuki +5
+    face yuki happy
+    Yuki: 那就从今天这一页开始吧。
+    return

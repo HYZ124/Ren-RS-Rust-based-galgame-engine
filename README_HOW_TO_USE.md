@@ -1,11 +1,15 @@
 # Rust Galgame Engine ★
 
+玩家打开「玩家版/放学后的约定.exe」，按 M 选歌。将 MP3 放在该 EXE 旁的 assets/music/，再点击「刷新歌单」。默认不自动播放，点击曲名开始，关掉歌单继续听。按 B 回顾。
+
+**以下 F1 和编辑操作仅在 creator.exe 中可用。** 本地试玩程序和导出程序均没有编辑面板。
+
 一个比 Ren'Py 更简单粗暴、更流畅的视觉小说引擎。Rust + egui，单 exe，不装 Python。
 
 ## 设计原则：好用 · 简单 · 有条规
 
-- 好用：剧本只改 story.txt，UI 只改 theme.toml，素材只丢 assets/；F1 面板里当场改当场预览。
-- 简单：一行一命令，全语法只有 10 个命令（见下面速查），不需要学编程。
+- 好用：入口剧本用 story.txt，支线可以分文件，UI 只改 theme.toml，素材只丢 assets/；F1 面板里当场改当场预览。
+- 简单：一行一命令，常用命令见下面速查，不需要学编程。
 - 有条规：命名、分支、素材、发布都有明文规则（docs/RULES.md），`--check` 和 F1 编辑器会自动提醒写错的地方。
 
 UI 的态度（先说清楚）：引擎自带 UI 故意克制，只做对话框、名字文字、选项按钮、继续箭头这几样必需的东西，不堆装饰（默认连飘花瓣都关了）。背景、立绘、画面气氛全是创作者的，引擎只留一个干净的框给你发挥。想换风格改 theme.toml 的几个数就行（见 UI 一节）。
@@ -13,20 +17,60 @@ UI 的态度（先说清楚）：引擎自带 UI 故意克制，只做对话框�
 ## 3 分钟开工
 
 0. 新建自己的游戏：在本文件夹运行 `rust-galgame-engine.exe --new MyGame`，自动生成标准骨架（不会覆盖已有文件）；或直接改根目录的 story.txt 玩示例。
-1. 双击 `开始运行.bat`（或在本文件夹执行 `cargo run --release`）
+1. 双击 `creator.exe` 开始创作。`开始运行.bat` 用于体验玩家界面。
 2. 改 `story.txt` 写你的剧本 —— 一行一命令，没有语法树
-3. 按 `F1` 打开编辑器：上半是 UI 模板（拖动即时预览），下半是剧本编辑（改完点「重载并预览」立刻看效果）
+3. 按 `F1` 打开编辑器，从上到下依次是背景、界面主题和剧本。点「重载并预览」试读，点「保存入口剧本」写入文件。
 4. 图片往 `assets/bg/`、`assets/chars/` 一丢就能用；没图也有内置渐变背景和占位角色，不挡开工
 
 操作：空格 / 点击推进 · 打字机未显示完时再按一次直接显全 · `B` 回顾 · `F1` 编辑器 · `Esc` 关面板
 顶部工具条：回顾 / UI编辑器 / 自动 / 跳过 / 保存 / 读取 / 重开
 
-## 剧本语法（story.txt，全部语法就这么多）
+## 表情和故事线
+
+双击 `开始运行.bat`，把鼠标移到 Yuki 或 Alice 身上，她会眨眼。移开恢复当前表情，点击仍按原规则推进。对话框、选项和回顾界面会遮挡触碰。PNG 透明区域不会触发。
+
+- `char yuki normal left` 让角色上场。`face yuki shy` 只换表情，保持位置。角色不在场时忽略换脸。
+- 在 `assets/chars/` 放入同画布、同位置的透明 PNG。示例有 normal、happy、shy、surprise、sad 和 touch。常规图优先找 `yuki_shy.png`，然后是 `yuki.png`、`yuki_normal.png`。
+- 悬停依次尝试 `yuki_shy_touch.png`、`yuki_touch.png`，都没有就保留原图。换图后在 F1 点「重载并预览」。
+
+下面是可以直接运行的单文件写法。选项标题缩进一层，紧接着再缩进一层写一条 jump。每条路线的正文写在对应的 label 下。
+
+```text
+label start:
+    char yuki normal left
+    menu:
+        "看看书签":
+            jump library
+        "直接回家":
+            jump home
+
+label library:
+    call memory
+    Yuki: 这枚书签我一直留着。
+    jump home
+
+label home:
+    Yuki: 明天见。
+    end
+
+label memory:
+    face yuki shy
+    那是去年春天的事了。
+    return
+```
+
+`jump` 直接跳转。`call` 记下下一行，遇到 `return` 就回到那里，支持嵌套和中途存档。没有调用者时 `return` 结束故事。`end` 直接结束全剧。背景、立绘和好感度会延续。改动剧本结构后建议重开，旧存档依赖指令位置。
+
+想拆文件，可以把上例从 `label memory:` 起的内容剪切到 `routes/memory.txt`，原处写 `include routes/memory.txt`。只有入口剧本可以引入文件，路径相对于入口文件。所有标签共享名字，按引入顺序执行，记得用 jump、return 或 end 收尾。
+
+实际示例见 [入口](story.txt) 和 [周末支线](routes/weekend.txt)。F1 文本框编辑的是入口，支线用文本编辑器改完保存，再点「重载并预览」。如果 F1 里没有未保存的改动，重载也会读取外部更新的入口文件。两边都改过时先复制编辑框里的文字，再重新打开游戏合并。展开「跳到故事线」可以从指定标签试读，保留当前场景和好感度，清空返回记录。需要验证完整流程时请从头播放。
+
+## 基础剧本语法
 
 ```
 # 这是注释
 
-bg sunset                  换背景（名字，或 assets/ 下的路径）
+bg sunset                  换背景，也可直接写 bg 海边 黄昏.jpg
 char yuki happy left       角色上场：id 表情 位置(left/center/right)
 hide yuki                  角色下场
 
@@ -117,7 +161,7 @@ narrate 这是旁白。           旁白（整行没冒号的文字也是旁白�
 
 ## 常见问题
 
-- 图片没显示：检查文件是否在 assets/bg/ 或 assets/chars/、文件名是否小写无空格、剧本名字与文件名（除扩展名）逐字一致、是否在游戏文件夹里启动 exe（路径相对 exe 所在文件夹）。
+- 背景没显示时，在 F1 点「打开背景文件夹」，确认图片放在这一层，再点「刷新图片」。立绘放在 assets/chars/，文件名与角色 id 对齐。
 - 一次把所有分支都演了：分支结尾忘了 jump，补 `jump <汇合点>`。
 - 好感度没飘字/没分路线：id 要和 char 小写 id 一致；if 必须在加分之后；F1 里看当前值对照调整。
 - 角色是暗的：没在说话的角色自动压暗，是设计。
@@ -143,14 +187,13 @@ narrate 这是旁白。           旁白（整行没冒号的文字也是旁白�
 
 ## 素材（背景与立绘怎么放）
 
-放背景，四步：
+**换背景只用一个文件夹**。在要修改的场景按 F1，点「打开背景文件夹」，把图片放入 `assets/bg/`。点「刷新图片」，选文件名预览，满意后点「保存到当前场景」。点「取消预览」或关掉编辑器就会放弃预览。
 
-1. 准备图片，改名成小写蛇形英文，如 sunset.png、school_gate.jpg。
-2. 放进 assets/bg/ 文件夹。
-3. 剧本里写 `bg sunset`，名字与文件名（不含扩展名）逐字对上。支持 png/jpg/jpeg/webp；建议 16:9（1920x1080 级别），尺寸不对也会拉伸显示。
-4. 最常见事故是放错层级：要 assets/bg/sunset.png，不是 assets/sunset.png。
+保存会直接修改面板显示的主线或支线文件中的那一行 `bg`。之后会一直显示该图，直到遇到下一条 `bg`。如果需要在某句开始换景，先在它前面加一行 `bg sunset`，保存并重载剧本。没有图片时也能点选夕阳、夜晚等预设。
 
-放立绘同理：assets/chars/yuki.png，或带表情 assets/chars/yuki_happy.png（带表情优先）。建议透明底竖版 PNG。
+支持 PNG、JPG、JPEG 和 WebP，建议 16:9。可以直接写 `bg 海边 黄昏.jpg`，同名不同格式用扩展名区分。旧写法 `bg park` 仍会自动查找 park.png 等文件。
+
+立绘放在 assets/chars/yuki.png，或带表情 assets/chars/yuki_happy.png（带表情优先）。建议透明底竖版 PNG。
 
 没图也能开工：内置背景名 sunset / night / classroom / cafe / rain / park / library（中文别名也认），其余任意名字走默认紫色渐变；角色无图时是占位小人。内置表情名：happy、sad、shy、surprise、angry、wink、normal。
 
@@ -179,7 +222,7 @@ CHANGELOG.md        版本更新记录
 开始运行.bat         一键启动
 ```
 
-发行：`cargo build --release` 后把生成的 exe 连同 story.txt / theme.toml / assets 一起拷走即可，不依赖 Python 环境。
+发行前保存所有改动，点创作者工作台顶部「导出玩家版」。只分发新导出的整个文件夹。game.pak 含剧本、主题、assets/bg 和 assets/chars 目录下的图片。音乐在 assets/music，玩家可以自己增删。发布包不包含创作工具或现有存档。
 交付前运行 `rust-galgame-engine.exe --check story.txt`：先查语法（报错带行号），再查条规（未被指向的 label、到不了的代码、哑巴角色、命名不规范等问题会逐条 WARN）。发布条规见 docs/RULES.md 第五节。
 
 ## 和 Ren'Py 的区别（一句话版）
