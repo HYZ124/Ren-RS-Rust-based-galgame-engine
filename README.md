@@ -9,3 +9,14 @@
 [主线](story.txt) · [支线](routes/) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [使用说明](README_HOW_TO_USE.md)
 
 导出前检查 `assets/music/`，里面的 MP3 都会随游戏一起发布。仅分发有权使用的音乐。发布包把剧本、主题与图片收进 game.pak，不提供加密或防篡改。
+
+
+
+
+
+
+## 正在开发中
+
+Mp3 功能缺陷，
+此文件里已经有一个例子
+由文件夹分类，人人都是一个创作者
