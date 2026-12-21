@@ -35,7 +35,7 @@
 ## 二、剧本条规
 
 - 一行一命令，一句台词一行；超过 120 字就拆行（体检会提醒）。
-- 分支要收口：每条选项分支走到结尾写 `jump` 跳到汇合的 label，别顺着文件滑进下一条分支。
+- 分支要收口：每条选项分支走到结尾写 `jump` 跳到汇合的 label，也可以用 `return` 返回调用处或用 `end` 结束。
 - label 只做落点：除入口以外，没有 jump/choice/menu/if/call 指向的 label 基本是写错或死代码（体检会提醒）。
 - jump/choice 之后到下一个 label 之前的行是到不了的，体检第一处会报。
 - 角色先上场后说话，离场写 hide；上场却从不说话的角色，体检会问是不是忘了写台词。
@@ -44,41 +44,43 @@
 
 ## 三、素材条规
 
-- 所有背景图放在 `assets/bg/` 这一层。按 F1 选图，或写 `bg 海边 黄昏.jpg`。支持 PNG、JPG、JPEG、WebP。
+- 所有背景图放在 `assets/bg/` 这一层。在 creator.exe 的「背景」页选图，或写 `bg 海边 黄昏.jpg`。支持 PNG、JPG、JPEG、WebP。
 - 立绘放 `assets/chars/<id>.png`，或按表情 `<id>_<表情>.png`（带表情的优先）。
-- 立绘建议：透明底 PNG、竖图；背景建议 16:9。尺寸不合规也能跑，只是会被拉伸/裁切。
+- 立绘建议：透明底 PNG、竖图；背景建议 16:9。背景等比居中裁切，重要内容尽量放在中间。
 - 没有素材直接跑：引擎画内置渐变背景和占位角色，别为了等图停工。
 
 ## 四、UI 条规
 
-- 样式只进 `theme.toml`（或 F1 编辑器保存），不要在剧本里写颜色字号。
+- 样式只进 `theme.toml`（在 creator.exe 的「样式」里保存），不要在剧本里写颜色字号。
 - 一套主题只用一个主色 `accent`：名字文字、继续箭头、好感度飘字全吃它，别处别再发明新颜色。默认 UI 无边框、选项平板化，装饰留给创作者自己的美术。
-- 改完先在 F1 里预览再保存；保存到根目录 `theme.toml` 生效。成套主题放 `themes/*.toml`，F1 面板里会列出来点选。
-- 圆角、字号、透明度三件套 90% 的换风靠它们。背景压暗默认 0.10：画面太抢就往上调到 0.3，图干净就往下调。
+- 改完先在「样式」里预览再保存；保存到根目录 `theme.toml` 生效。成套主题放 `themes/*.toml`，展开「本地主题」即可选择。
+- 优先调整圆角、字号和透明度。画面太亮时可适当调高背景压暗。
 
 ## 五、发布条规
 
-1. 运行 `rust-galgame-engine.exe --check story.txt`：ERROR（语法错）必须改到全过；WARN 逐条处理或确认是故意的。
+1. 在项目根目录运行 `.\creator.exe --check story.txt | Out-String`：ERROR（语法错）必须改到全过；WARN 逐条处理或确认是故意的。
 2. 从头玩一遍，全部选项至少点一次，确认每条分支都汇合、没有穿帮的背景/角色。
-3. 在 creator.exe 保存后导出，只发送导出文件夹。确认其中有游戏 EXE、game.pak 和 assets/music/。下文是创作工程结构。
+3. 在 creator.exe 保存后导出，只发送导出文件夹。确认其中有游戏 EXE、game.pak、游戏说明、许可说明和 assets/music/。把新导出的整个目录压缩后再解压测试，避免把存档交给玩家。
 
 ## 六、一个游戏文件夹的标准长相
 
     MyGame/
-      rust-galgame-engine.exe   引擎本体（拷进来）
+      creator.exe               工作台（可从原项目目录启动）
+      rust-galgame-engine.exe   试玩和导出程序，放在 creator.exe 旁边
       story.txt                 剧本（你主要改这个）
       routes/                   支线文件（可选）
       theme.toml                当前主题
       themes/                   主题库 .toml（可选）
       assets/bg/ assets/chars/  素材
+      assets/music/             MP3 歌单
       save1.txt                 存档（运行时自动生成）
 
-一键建骨架：在引擎文件夹运行 `rust-galgame-engine.exe --new MyGame`，自动生成上面这套（需自行复制 exe，主题预设可选）。
+一键建骨架：在引擎文件夹运行 `.\creator.exe --new MyGame | Out-String`，再用 `.\creator.exe MyGame/story.txt` 打开，不需要复制 EXE。
 
 ## 七、引擎代码条规（改引擎的人看）
 
 - `src/script.rs` 只管把文本变成步骤 + 条规提醒，不碰界面。
 - `src/theme.rs` 只管 UI 数值、预设和 theme.toml 存读。
-- `src/main.rs` 只管运行时状态、绘制、编辑器面板和命令行工具（--check / --new）。
+- `src/main.rs` 管播放和命令行。玩家操作在 `controls.rs`，创作面板在 `studio.rs`，打包在 `package.rs`。
 - 新功能先问三句：创作者不用学新概念吗？不加依赖能做吗？--check 能顺手检查吗？能，才加。
-- 改解析或体检规则必须加单测（`cargo test`），改完跑 `--check story.txt` 再交付。
+- 改解析或体检规则必须加单测（`cargo test`），改完跑 `.\creator.exe --check story.txt | Out-String` 再交付。

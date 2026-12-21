@@ -87,6 +87,7 @@ impl Music {
         if !self.open { return; }
         let mut visible = true;
         egui::Window::new("我的歌单").open(&mut visible).default_width(340.)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .resizable(false).collapsible(false).show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if ui.button("刷新歌单").clicked() { self.refresh(); }
@@ -102,7 +103,7 @@ impl Music {
                     ui.label("把 MP3 放到 assets/music，再点刷新歌单。");
                 } else {
                     let mut pick = None;
-                    egui::ScrollArea::vertical().max_height(240.).show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(220.).show(ui, |ui| {
                         for (i, path) in self.tracks.iter().enumerate() {
                             let name = path.file_stem().unwrap_or_default().to_string_lossy();
                             if ui.selectable_label(self.current == Some(i), name.as_ref()).clicked() {
@@ -122,7 +123,7 @@ impl Music {
                         ui.checkbox(&mut self.repeat, "单曲循环");
                     });
                     if let Some(i) = pick { self.play(i); }
-                    if ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).text("音量")).changed() {
+                    if ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false).text("音量")).changed() {
                         if let Some((sink, _)) = &self.audio { sink.set_volume(self.volume); }
                     }
                 }

@@ -1,15 +1,15 @@
-# UI 模板 —— 改完存盘，进游戏按 F1 可视化编辑，或直接改这里重载
-accent = "#ff7eb6"
-textbox_color = "#1a1224"
-textbox_opacity = 0.850
-textbox_height = 168.0
-textbox_margin = 28.0
-corner_radius = 8.0
+# 在 creator.exe 的「样式」面板中预览和保存。
+accent = "#ffccaa"
+textbox_color = "#241c2a"
+textbox_opacity = 0.865
+textbox_height = 138.0
+textbox_margin = 32.0
+corner_radius = 16.0
 text_size = 23.0
 name_size = 20.0
 choice_size = 22.0
 typewriter_speed = 55.0
-dim_bg = 0.100
+dim_bg = 0.065
 show_indicator = true
 show_petals = false
 animations = true

@@ -1,15 +1,15 @@
 //! UI 模板（Theme）：创作者唯一需要调的东西，全部集中在这里。
 //!
 //! 两种改法，任选其一：
-//! 1. 游戏里按 F1 打开「UI 编辑器」拖滑杆，点保存 → 自动写回 theme.toml
-//! 2. 直接改 theme.toml 文本，游戏里点「重载 theme.toml」
+//! 1. 在 creator.exe 的「样式」里拖滑杆，点「保存样式」写回 theme.toml
+//! 2. 直接改 theme.toml 文本，然后点「恢复已保存的样式」
 //!
 //! 存储格式故意不用花哨的序列化，就是 `键 = 值` 一行一个，人眼能读、能改。
 
 use eframe::egui::Color32;
 use std::path::Path;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     /// 主色：名字牌、选项按钮高亮、指示箭头都用它
     pub accent: Color32,
@@ -60,6 +60,15 @@ impl Default for Theme {
 }
 
 impl Theme {
+    pub fn foreground(&self) -> Color32 {
+        let c = self.textbox_color;
+        if 3 * c.r() as u16 + 6 * c.g() as u16 + c.b() as u16 > 1450 {
+            Color32::from_rgb(35, 30, 25)
+        } else {
+            Color32::from_rgb(255, 249, 242)
+        }
+    }
+
     pub fn textbox_fill(&self) -> Color32 {
         let a = (self.textbox_opacity.clamp(0.0, 1.0) * 255.0) as u8;
         Color32::from_rgba_unmultiplied(
@@ -94,7 +103,7 @@ impl Theme {
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let s = format!(
-            "# UI 模板 —— 改完存盘，进游戏按 F1 可视化编辑，或直接改这里重载\n\
+            "# 在 creator.exe 的「样式」面板中预览和保存。\n\
              accent = \"{}\"\n\
              textbox_color = \"{}\"\n\
              textbox_opacity = {:.3}\n\

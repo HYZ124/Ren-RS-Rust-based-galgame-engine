@@ -11,7 +11,10 @@ impl Package {
 
     pub fn read(&mut self, key: &str) -> Option<Vec<u8>> {
         let mut data = Vec::new();
-        self.0.by_name(&key.replace('\\', "/")).ok()?.read_to_end(&mut data).ok()?;
+        let key = key.replace('\\', "/");
+        // 与 Windows 文件夹预览一致，例如 bg park 也能读取 Park.PNG。
+        let name = self.0.file_names().find(|name| name.eq_ignore_ascii_case(&key))?.to_owned();
+        self.0.by_name(&name).ok()?.read_to_end(&mut data).ok()?;
         Some(data)
     }
 
@@ -22,15 +25,25 @@ impl Package {
 
 // 只导出游戏所需的内容，音乐放在包外，玩家可自行增减。
 pub fn export(entry: &Path, root: &Path, out: &Path, player: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let (_, expanded) = script::parse_expanded(entry, &fs::read_to_string(entry)?)?;
+    let (story, expanded) = script::parse_expanded(entry, &fs::read_to_string(entry)?)?;
+    if story.steps.is_empty() { return Err("剧本还是空的".into()); }
     if !player.is_file() { return Err("请把玩家版 EXE 放在创作者程序旁边".into()); }
     fs::create_dir(out)?;
     let mut archive = ZipWriter::new(File::create(out.join("game.pak"))?);
     archive.start_file("story.txt", FileOptions::default())?;
-    archive.write_all(expanded.as_bytes())?;
+    // 作者备注只保留在工程里，留空行以保留原来的行号和段落。
+    for line in expanded.lines() {
+        let content = line.trim_start();
+        if !content.starts_with('#') && !content.starts_with("//") {
+            archive.write_all(line.as_bytes())?;
+        }
+        archive.write_all(b"\n")?;
+    }
     if root.join("theme.toml").exists() {
         archive.start_file("theme.toml", FileOptions::default())?;
-        archive.write_all(&fs::read(root.join("theme.toml"))?)?;
+        for line in fs::read_to_string(root.join("theme.toml"))?.lines() {
+            if !line.trim_start().starts_with('#') { writeln!(archive, "{line}")?; }
+        }
     }
     let songs = out.join("assets/music");
     fs::create_dir_all(&songs)?;
@@ -52,6 +65,8 @@ pub fn export(entry: &Path, root: &Path, out: &Path, player: &Path) -> Result<()
         }
     }
     archive.finish()?;
+    fs::write(out.join("许可说明.txt"), include_bytes!("../docs/NOTICES.txt"))?;
+    fs::write(out.join("游戏说明.txt"), include_bytes!("../docs/玩家说明.txt"))?;
     fs::copy(player, out.join("放学后的约定.exe"))?;
     Ok(())
 }

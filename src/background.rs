@@ -88,14 +88,14 @@ impl App {
                 }
             });
         }
-        ui.horizontal_wrapped(|ui| {
+        ui.collapsing("更多场景", |ui| ui.horizontal_wrapped(|ui| {
             for (id, label) in [("sunset","夕阳"), ("night","夜晚"), ("classroom","教室"),
                                 ("park","公园"), ("library","图书馆"), ("rain","雨天"), ("cafe","咖啡厅")] {
                 if ui.selectable_label(selected == id, label).clicked() {
                     picked = Some(id.to_owned());
                 }
             }
-        });
+        }));
         if let Some(name) = picked {
             self.bg_editor.message.clear();
             if is_image(&name) && self.get_texture(ui.ctx(), &format!("assets/bg/{name}")).is_none() {
