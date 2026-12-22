@@ -1,3 +1,11 @@
-/target
+/target/
 save1.txt
 preview.png
+
+# 工作台每次导出的独立副本和本地打包文件
+玩家版-[0-9]*/
+/放学后的约定-Windows-x64-*.zip
+
+# Windows 文件夹缓存
+Thumbs.db
+Desktop.ini
