@@ -1,10 +1,4 @@
-//! 剧本解析器：整个引擎最“简单粗暴”的部分。
-//!
-//! 格式（每行一命令，空行和 # 开头忽略）见 story.txt 和 README.md。
-//! 这里故意不用语法树、不用表达式，就是一个线性步骤列表，
-//! 顺序执行，choice 就地停住，jump 跳到 label。够用，且快。
-
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
@@ -13,7 +7,6 @@ pub enum Step {
     HideChar(String),
     Say { speaker: String, text: String },
     Narrate(String),
-    /// (选项文字, 目标 label)
     Choice(Vec<(String, String)>),
     Jump(String),
     Call(String),
@@ -21,16 +14,14 @@ pub enum Step {
     End,
     Face { id: String, expr: String },
     Label(String),
-    /// 好感度：is_set=true 时 amount 是设为的值，否则是增量（可负），运行时夹在 0~100
     Fav { id: String, amount: i32, is_set: bool },
-    /// 条件跳转：好感度满足 op value 时跳 target，否则往下走。例：if yuki >= 30 -> good_end
     IfFav { id: String, op: String, value: i32, target: String },
 }
 
 pub struct Script {
     pub steps: Vec<Step>,
     pub labels: HashMap<String, usize>,
-    /// 每步对应的源码行号（1 起），报错和条规提醒用，创作者不用数步数
+    // 展开支线后的行号从 1 开始，sources 保存原文件位置。
     pub step_lines: Vec<usize>,
     sources: Vec<(String, usize)>,
 }
@@ -43,7 +34,6 @@ impl Script {
         }
     }
 
-    /// 仅替换实际执行过的那条 bg，保留其余文本、缩进和换行符。
     pub fn save_background(&mut self, entry: &std::path::Path, editor: &mut String,
                            step: usize, name: &str) -> Result<(), String> {
         let changed = "剧本已变动，请先保存修改并重新载入剧本";
@@ -72,47 +62,33 @@ impl Script {
         Ok(())
     }
 
-    /// 条规检查（docs/RULES.md）：语法能跑通不算完，顺手把常见写错提醒出来。
-    /// 只提醒不拦截；每条带行号，按行号排序。
     pub fn lint(&self) -> Vec<String> {
-        use std::collections::{HashMap, HashSet};
         let mut out: Vec<(usize, String)> = Vec::new();
         let line_of = |i: usize| self.step_lines.get(i).copied().unwrap_or(i + 1);
 
-        // 被 jump / choice / if 指向过的 label
-        let mut targeted: HashSet<&str> = HashSet::new();
-        for s in &self.steps {
-            match s {
-                Step::Jump(t) | Step::Call(t) => { targeted.insert(t.as_str()); }
-                Step::Choice(opts) => { for (_, t) in opts { targeted.insert(t.as_str()); } }
-                Step::IfFav { target, .. } => { targeted.insert(target.as_str()); }
+        let mut targeted = HashSet::new();
+        let mut speakers = HashSet::new();
+        let mut first_show = HashMap::new();
+        for (i, step) in self.steps.iter().enumerate() {
+            match step {
+                Step::Jump(t) | Step::Call(t) | Step::IfFav { target: t, .. } => {
+                    targeted.insert(t.as_str());
+                }
+                Step::Choice(opts) => targeted.extend(opts.iter().map(|(_, t)| t.as_str())),
+                Step::Say { speaker, .. } => { speakers.insert(speaker.to_lowercase()); }
+                Step::ShowChar { id, .. } => {
+                    first_show.entry(id.to_lowercase()).or_insert(line_of(i));
+                }
                 _ => {}
             }
         }
-        // 说过话的角色（小写归一：Yuki 认作 yuki）
-        let mut speakers: HashSet<String> = HashSet::new();
-        for s in &self.steps {
-            if let Step::Say { speaker, .. } = s {
-                speakers.insert(speaker.to_lowercase());
-            }
-        }
-        let mut shown: HashSet<String> = HashSet::new();
-        let mut first_show: HashMap<String, usize> = HashMap::new();
-        for (i, s) in self.steps.iter().enumerate() {
-            if let Step::ShowChar { id, .. } = s {
-                shown.insert(id.to_lowercase());
-                first_show.entry(id.to_lowercase()).or_insert(line_of(i));
-            }
-        }
 
-        let mut blocked = false; // 在 jump/choice/call/if 之后、下一个 label 之前
-        let mut blocked_warned = false;
+        let mut blocked = false;
         for (i, s) in self.steps.iter().enumerate() {
             let ln = line_of(i);
             match s {
                 Step::Label(name) => {
                     blocked = false;
-                    blocked_warned = false;
                     if i > 0 && !targeted.contains(name.as_str()) {
                         out.push((ln, format!(
                             "label {} 没被任何 jump/choice 指向（写错名字？或这段已经没用了）", name)));
@@ -122,43 +98,28 @@ impl Script {
                             "label 建议小写蛇形命名（a-z0-9_），如 {} -> {}", name, name.to_lowercase().replace('-', "_"))));
                     }
                 }
-                Step::Call(_) | Step::Face { .. } => {}
-                Step::Jump(_) | Step::Return | Step::End => { blocked = true; blocked_warned = false; }
+                Step::Call(_) | Step::Face { .. } | Step::Background(_) => {}
+                Step::Jump(_) | Step::Return | Step::End => { blocked = true; }
                 Step::Choice(opts) => {
                     if opts.len() < 2 {
                         out.push((ln, "choice 只有一个选项，要么补一个，要么直接写台词/Narrate".into()));
                     }
                     blocked = true;
-                    blocked_warned = false;
-                }
-                Step::Background(_) => {
-                    if blocked && !blocked_warned {
-                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
-                        blocked_warned = true;
-                    }
                 }
                 Step::ShowChar { id, .. } => {
                     if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
                         out.push((ln, format!(
                             "角色 id {} 建议全小写（a-z0-9_），立绘文件 chars/{}.png 才好对上", id, id.to_lowercase())));
                     }
-                    if blocked && !blocked_warned {
-                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
-                        blocked_warned = true;
-                    }
                 }
                 Step::HideChar(id) => {
-                    if !shown.contains(&id.to_lowercase()) {
+                    if !first_show.contains_key(&id.to_lowercase()) {
                         out.push((ln, format!("hide 了从没上场过的角色 {}", id)));
                     }
                 }
                 Step::Fav { id, .. } => {
                     if !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
                         out.push((ln, format!("好感度 id {} 建议全小写（a-z0-9_），要和 char 的 id 对上", id)));
-                    }
-                    if blocked && !blocked_warned {
-                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
-                        blocked_warned = true;
                     }
                 }
                 Step::IfFav { id, value, .. } => {
@@ -173,14 +134,14 @@ impl Script {
                     if text.chars().count() > 120 {
                         out.push((ln, "这句超过 120 字，对话框要翻很久，建议拆成两行".into()));
                     }
-                    if blocked && !blocked_warned {
-                        out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
-                        blocked_warned = true;
-                    }
                 }
             }
+            if blocked && matches!(s, Step::Background(_) | Step::ShowChar { .. } |
+                Step::Fav { .. } | Step::Say { .. } | Step::Narrate(_)) {
+                out.push((ln, "这步在跳转或结束之后到不了（缺 label 或多写了内容）".into()));
+                blocked = false;
+            }
         }
-        // 上场却从没说过话的角色（只在第一次上场那行提醒一次）
         for (id, ln) in &first_show {
             if !speakers.contains(id) {
                 out.push((*ln, format!("角色 {} 上场了但从没说过话（哑巴角色？或忘了写台词）", id)));
@@ -191,7 +152,6 @@ impl Script {
     }
 }
 
-/// 入口文件按顺序展开支线，保留文件名和原始行号供编辑器定位。
 pub fn parse_project(path: &std::path::Path, text: &str) -> Result<Script, String> {
     parse_expanded(path, text).map(|(script, _)| script)
 }
@@ -251,7 +211,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
             continue;
         }
 
-        // label 名:
         if let Some(name) = line.strip_suffix(':') {
             let name = name.trim();
             if name.starts_with("label ") {
@@ -267,7 +226,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
             }
         }
 
-        // menu 的每项只做一次跳转，复用 choice 的运行逻辑。
         if line == "menu:" {
             let mut options = Vec::new();
             let indent = lines[i - 1].len() - lines[i - 1].trim_start().len();
@@ -297,7 +255,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
             continue;
         }
 
-        // choice:  后面跟若干行 "  - 文字 -> label"
         if line == "choice:" {
             let mut options = Vec::new();
             while i < lines.len() {
@@ -358,7 +315,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
             "hide" => { step_lines.push(lineno); steps.push(Step::HideChar(rest.to_string())); }
             "jump" => { step_lines.push(lineno); steps.push(Step::Jump(rest.trim_matches('"').into())); }
             "narrate" => { step_lines.push(lineno); steps.push(Step::Narrate(rest.to_string())); }
-            // fav yuki +5（加）/ fav yuki -3（减）/ fav yuki =20 或 fav yuki 20（设为）
             "fav" => {
                 let bad = || format!("第{}行：fav 格式应为 fav 角色id +数值（加）或 fav 角色id 数值（设为）", lineno);
                 let mut it = rest.split_whitespace();
@@ -375,7 +331,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
                 step_lines.push(lineno);
                 steps.push(Step::Fav { id: id.to_string(), amount, is_set });
             }
-            // if yuki >= 30 -> good_end（满足才跳，不满足往下走）
             "if" => {
                 let bad = || format!("第{}行：if 格式应为 if 角色id >= 数值 -> label名", lineno);
                 let Some((cond, target)) = rest.split_once("->") else { return Err(bad()) };
@@ -388,7 +343,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
                 step_lines.push(lineno);
                 steps.push(Step::IfFav { id: ct[0].to_string(), op: ct[1].to_string(), value, target: target.to_string() });
             }
-            // ---- 下面是正文：要么 "名字: 台词"，要么整行旁白 ----
             _ => {
                 step_lines.push(lineno);
                 if let Some((speaker, text)) = split_say(line) {
@@ -400,7 +354,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         }
     }
 
-    // jump / choice 目标检查：尽早报错，创作者不用对着黑屏猜（报源码行号）
     for (n, s) in steps.iter().enumerate() {
         let ln = step_lines.get(n).copied().unwrap_or(n + 1);
         match s {
@@ -427,8 +380,6 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
     Ok(Script { steps, labels, step_lines, sources: Vec::new() })
 }
 
-/// "Yuki: 你好" / "Yuki：你好" → (名字, 台词)。
-/// 规则粗暴：冒号前必须没有空格且不超过 24 字，避免把句子里的冒号误判。
 fn split_say(line: &str) -> Option<(String, String)> {
     for sep in [": ", "：", ":"] {
         if let Some((who, what)) = line.split_once(sep) {
@@ -520,7 +471,6 @@ hide yuki\n";
         assert!(matches!(&s.steps[2], Step::Fav { amount: 40, is_set: true, .. }));
         assert!(matches!(&s.steps[3], Step::Fav { amount: 30, is_set: true, .. }));
         assert!(matches!(&s.steps[4], Step::IfFav { ref op, value: 3, .. } if op == ">="));
-        // label 只被 if 指到时不该被 lint 当死代码
         assert!(!s.lint().iter().any(|m| m.contains("good_end 没被")), "{:?}", s.lint());
         assert!(parse_script("fav yuki\n").is_err());
         assert!(parse_script("if yuki >> 3 -> x\nlabel x:\n").is_err());

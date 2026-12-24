@@ -1,28 +1,28 @@
 #![cfg_attr(all(windows, not(test), not(debug_assertions)), windows_subsystem = "windows")]
 
+mod background;
+mod controls;
+mod music;
+mod package;
 #[cfg(test)]
 mod playback_tests;
-mod controls;
-mod studio;
-use controls::Tab;
-mod package;
-mod music;
-mod background;
-const CREATOR: bool = cfg!(feature = "creator");
-const TITLE: &str = if CREATOR { "创作者工作台" } else { "放学后的约定" };
 mod script;
+mod studio;
 mod theme;
 
+use controls::Tab;
 use eframe::egui;
 use egui::{
     Align2, Area, Color32, Rounding, FontData, FontDefinitions, FontFamily, FontId, Id,
     Pos2, Rect, RichText, TextureHandle, Vec2,
 };
-use script::{Step};
+use script::Step;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use theme::Theme;
 
+const CREATOR: bool = cfg!(feature = "creator");
+const TITLE: &str = if CREATOR { "创作者工作台" } else { "放学后的约定" };
 const DEMO_SCRIPT: &str = "bg sunset\n这是一个后备示例：把 story.txt 放在程序同目录即可。\n";
 
 #[derive(Clone)]
@@ -39,7 +39,6 @@ struct App {
     script_warnings: Vec<String>,
     script: script::Script,
     theme: Theme,
-    // 运行时状态
     idx: usize,
     returns: Vec<usize>,
     entered_idx: Option<usize>,
@@ -81,7 +80,6 @@ impl App {
             }
         }
         let arg = std::env::args().nth(1);
-        // 双击或快捷方式启动时，工作目录可能和游戏目录不同。
         let root = std::env::current_exe().ok()
             .and_then(|exe| exe.parent().map(PathBuf::from))
             .filter(|dir| arg.is_none() && dir.join("story.txt").is_file())
@@ -103,7 +101,7 @@ impl App {
         let (script_text, script_error, script) = match disk {
             Ok(t) => match script::parse_project(&story_path, &t) {
                 Ok(s) => (t, String::new(), s),
-                Err(e) => (t.clone(), e, script::parse_script(DEMO_SCRIPT).unwrap()),
+                Err(e) => (t, e, script::parse_script(DEMO_SCRIPT).unwrap()),
             },
             Err(_) => (
                 DEMO_SCRIPT.to_string(),
@@ -173,8 +171,6 @@ impl App {
         }
     }
 
-    // ---------- 剧本运行时 ----------
-
     fn current_text(&self) -> Option<(Option<String>, String)> {
         match self.script.steps.get(self.idx) {
             Some(Step::Say { speaker, text }) => Some((Some(speaker.clone()), text.clone())),
@@ -198,7 +194,6 @@ impl App {
         }
     }
 
-    /// 顺序执行直到遇见需要停下的步骤（台词/旁白/选项/结尾）。bg/char/jump 全在这里一口气跑完。
     fn apply_until_text(&mut self, now: f64) {
         let mut budget = self.script.steps.len().saturating_mul(4).max(4096);
         loop {
@@ -240,7 +235,7 @@ impl App {
                 }
                 Step::ShowChar { id, expr, pos } => {
                     self.chars
-                        .entry(id.clone())
+                        .entry(id)
                         .and_modify(|c| {
                             c.expr = expr.clone();
                             c.pos = pos.clone();
@@ -367,7 +362,7 @@ impl App {
         self.apply_until_text(now);
     }
 
-    // 外部编辑和 F1 共用一个入口文件。只在本地没有修改时自动接收外部版本。
+    // 外部修改与未保存的编辑发生冲突时，保留两份。
     fn sync_entry(&mut self, save: bool) -> Result<(), String> {
         let disk = match std::fs::read_to_string(&self.story_path) {
             Ok(text) => Some(text),
@@ -405,16 +400,14 @@ impl App {
                 self.masks.clear();
                 self.restart(now);
                 self.status = if self.script_warnings.is_empty() {
-                    "★ 剧本已重载，条规检查通过".into()
+                    "剧本已重载，条规检查通过".into()
                 } else {
-                    format!("★ 剧本已重载，{} 条条规提醒见编辑器", self.script_warnings.len())
+                    format!("剧本已重载，{} 条条规提醒见编辑器", self.script_warnings.len())
                 };
             }
             Err(e) => self.script_error = e,
         }
     }
-
-    // ---------- 存档（纯文本，故意简单） ----------
 
     fn save_game(&mut self) {
         let mut s = format!("idx={}\nbackground={}\n", self.idx, self.background);
@@ -432,7 +425,7 @@ impl App {
         for id in fav_ids {
             s.push_str(&format!("fav {} {}\n", id, self.favs[id]));
         }
-        let p = self.story_path.parent().unwrap_or(&PathBuf::from(".")).join("save1.txt");
+        let p = self.story_path.with_file_name("save1.txt");
         match std::fs::write(&p, s) {
             Ok(_) => self.status = "已存档".into(),
             Err(e) => self.status = format!("存档失败：{}", e),
@@ -440,7 +433,7 @@ impl App {
     }
 
     fn load_game(&mut self, now: f64) {
-        let p = self.story_path.parent().unwrap_or(&PathBuf::from(".")).join("save1.txt");
+        let p = self.story_path.with_file_name("save1.txt");
         let Ok(text) = std::fs::read_to_string(&p) else {
             self.status = "还没有存档".into();
             return;
@@ -501,14 +494,11 @@ impl App {
         self.entered_idx = None;
         self.revealed = 0.0;
         self.apply_until_text(now);
-        // 读档后把当前台词直接显全，不用等打字机
         if let Some((_, t)) = self.current_text() {
             self.revealed = t.chars().count() as f32;
         }
         self.status = "已载入存档".into();
     }
-
-    // ---------- 素材纹理 ----------
 
     fn get_texture(&mut self, ctx: &egui::Context, key: &str) -> Option<(TextureHandle, [usize; 2])> {
         if let Some(v) = self.textures.get(key) {
@@ -570,7 +560,6 @@ impl App {
 
         self.apply_until_text(now);
 
-        // 打字机
         let speed = self.theme.typewriter_speed;
         if speed <= 0.0 {
             self.revealed = f32::MAX;
@@ -578,7 +567,6 @@ impl App {
             self.revealed += dt * speed;
             ctx.request_repaint();
         }
-        // 背景交叉淡化 / 角色动画期间持续刷新，保证流畅
         if now - self.bg_changed_at < 0.7 {
             ctx.request_repaint();
         }
@@ -588,7 +576,6 @@ impl App {
         if self.fav_popup.as_ref().map(|(_, _, at)| now - at < 1.8).unwrap_or(false) {
             ctx.request_repaint();
         }
-        // 自动播放 & 跳过
         if self.is_end() {
             self.skip = false;
             self.auto = false;
@@ -612,7 +599,6 @@ impl App {
             ctx.request_repaint();
         }
 
-        // 菜单优先消费输入，关闭面板、读档和点选项时不推进剧情。
         let reading = !self.overlay_open() && !self.show_editor && self.current_text().is_some();
         if !ctx.wants_keyboard_input() {
             if ctx.input(|i| i.key_pressed(egui::Key::M)) { self.songs(); }
@@ -644,7 +630,6 @@ impl App {
                 let rect = ui.max_rect();
                 let painter = ui.painter_at(rect);
 
-                // 背景：上一张淡出、新一张淡入（0.6 秒交叉淡化）
                 let fade = if self.theme.animations {
                     ((now - self.bg_changed_at) / 0.6).clamp(0.0, 1.0) as f32
                 } else {
@@ -659,18 +644,15 @@ impl App {
                 let cur_tex = self.find_named_bg_texture(ctx, &cur_name);
                 draw_background(&painter, rect, &cur_name, cur_tex, fade);
 
-                // 压暗背景（让对话框更清晰），程度在主题里调
                 if self.theme.dim_bg > 0.01 {
                     let a = (self.theme.dim_bg * 255.0) as u8;
                     painter.rect_filled(rect, Rounding::ZERO, Color32::from_black_alpha(a));
                 }
 
-                // 花瓣
                 if self.theme.show_petals {
                     draw_petals(&painter, rect, now);
                 }
 
-                // 角色
                 let speaker_lower = self
                     .current_text()
                     .and_then(|(s, _)| s)
@@ -699,7 +681,6 @@ impl App {
                         });
                 }
 
-                // 好感度变化飘字（1.8 秒淡出；只用主色，不加多余装饰，样式归创作者）
                 if let Some((fid, delta, at)) = &self.fav_popup {
                     let age = (now - at) as f32;
                     if age < 1.8 {
@@ -717,13 +698,11 @@ impl App {
                     }
                 }
 
-                // 本帧有动画就继续要重绘
                 if self.theme.animations && (fade < 1.0 || self.theme.show_petals) {
                     ctx.request_repaint_after(std::time::Duration::from_millis(16));
                 }
             });
 
-        // ---------- 选项 ----------
         if let Some(options) = self.current_choice().filter(|_| !self.overlay_open()) {
             let radius = self.theme.corner_radius;
             let fill = self.theme.textbox_fill();
@@ -731,7 +710,6 @@ impl App {
             Area::new(Id::new("choices"))
                 .anchor(Align2::CENTER_CENTER, stage_rect.center() - ctx.screen_rect().center())
                 .show(ctx, |ui| {
-                    // 平板选项：无外框无描边，按钮和对话框同底色，画面只剩字
                     egui::Frame {
                         inner_margin: egui::Margin::same(18.0),
                         ..Default::default()
@@ -758,7 +736,6 @@ impl App {
             }
         }
 
-        // ---------- 对话框 ----------
         if !self.is_end() && self.current_choice().is_none() {
             if let Some((speaker, full_text)) = self.current_text() {
                 let shown: String = full_text
@@ -785,10 +762,8 @@ impl App {
                             ..Default::default()
                         }
                         .show(ui, |ui| {
-                            // 文字逐字显示时也要撑满背景，避免底框随字数跳动。
                             ui.set_min_size(Vec2::new(width - 2. * pad - 12., th.textbox_height - top - 18.));
                             if let Some(name) = &speaker {
-                                // 名字只是一行主色字，不做胶囊色块
                                 ui.label(
                                     RichText::new(name).strong().size(th.name_size).color(accent),
                                 );
@@ -808,7 +783,6 @@ impl App {
             }
         }
 
-        // ---------- 结尾 ----------
         if self.is_end() && !self.overlay_open() {
             let accent = self.theme.accent;
             Area::new(Id::new("the_end"))
@@ -844,7 +818,6 @@ impl App {
         self.music.update(ctx);
         self.notice(ctx, now, stage_rect);
 
-        // ---------- 回顾 ----------
         if self.show_backlog {
             let mut visible = true;
             egui::Window::new("剧情回顾")
@@ -889,8 +862,6 @@ impl App {
     }
 }
 
-// ---------- 绘制辅助 ----------
-
 fn alpha_of(c: Color32, alpha: f32) -> Color32 {
     let a = ((c.a() as f32) * alpha.clamp(0.0, 1.0)) as u8;
     Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
@@ -924,7 +895,6 @@ fn draw_background(
     alpha: f32,
 ) {
     if let Some((handle, [w, h])) = tex {
-        // 等比填充，打开工作台或改变窗口比例时从中心裁切。
         let ratio = rect.aspect_ratio() * h as f32 / w as f32;
         let size = Vec2::new(ratio.min(1.), ratio.recip().min(1.));
         painter.image(
@@ -947,7 +917,6 @@ fn draw_background(
             with_alpha_mul(lerp_color(top, bottom, t), alpha),
         );
     }
-    // 主题装饰：太阳/月亮/星星/教室窗户，纯程序绘制，零素材也能好看
     let key = name.to_lowercase();
     let sun_c = Pos2::new(rect.left() + rect.width() * 0.78, rect.top() + rect.height() * 0.28);
     if key.contains("sunset") || key.contains("evening") || key.contains("夕阳") {
@@ -966,7 +935,6 @@ fn draw_background(
             painter.rect_filled(r, Rounding::same(4.0), with_alpha_mul(Color32::from_rgba_unmultiplied(230, 245, 255, 200), alpha));
         }
     }
-    // 底部剪影地面
     let ground = Rect::from_min_max(
         Pos2::new(rect.left(), rect.bottom() - rect.height() * 0.16),
         rect.right_bottom(),
@@ -1015,7 +983,7 @@ fn expr_face(expr: &str) -> &'static str {
     }
 }
 
-// 始终检测原表情的轮廓，触碰图尺寸或姿势变化时也不会反复切换。
+// 用原表情检测触碰，避免换图后反复触发。
 fn sprite_hit(r: Rect, [w, h]: [usize; 2], mask: &[bool], p: Pos2) -> bool {
     if !r.contains(p) { return false; }
     let x = ((p.x - r.left()) / r.width() * w as f32) as usize;
@@ -1069,7 +1037,6 @@ fn draw_character(
         return;
     }
 
-    // 占位角色：零素材也能开工。丢一张 assets/chars/<id>.png 就自动换成立绘。
     let base = id_color(id);
     let body = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (enter * 235.0 * dim) as u8);
     let dark = Color32::from_rgba_unmultiplied(
@@ -1087,10 +1054,8 @@ fn draw_character(
     painter.rect_filled(body_r, Rounding::same(16.0), body);
     let head_c = Pos2::new(cx, bottom_y - body_h - 58.0 + slide);
     painter.circle_filled(head_c, 54.0, skin);
-    // 头发
     painter.circle_filled(Pos2::new(head_c.x, head_c.y - 16.0), 56.0, dark);
     painter.circle_filled(Pos2::new(head_c.x, head_c.y + 4.0), 50.0, skin);
-    // 脸
     painter.text(
         Pos2::new(head_c.x, head_c.y + 8.0),
         Align2::CENTER_CENTER,
@@ -1098,7 +1063,6 @@ fn draw_character(
         FontId::proportional(24.0),
         Color32::from_rgba_unmultiplied(70, 50, 60, (enter * 255.0 * dim) as u8),
     );
-    // 名字牌
     let name_r = Rect::from_center_size(Pos2::new(cx, bottom_y + 18.0 + slide), Vec2::new(120.0, 28.0));
     painter.rect_filled(name_r, Rounding::same(14.0), Color32::from_rgba_unmultiplied(20, 16, 28, (enter * 210.0) as u8));
     painter.text(
@@ -1108,7 +1072,6 @@ fn draw_character(
         FontId::proportional(16.0),
         Color32::WHITE,
     );
-    let _ = speaking;
 }
 
 fn configure_style(ctx: &egui::Context) {
@@ -1160,10 +1123,8 @@ fn load_system_cjk_font(ctx: &egui::Context) {
     }
 }
 
-/// --new 建新游戏时落盘的最小剧本模板：跟着注释改就能写。
 const NEW_GAME_STORY: &str = include_str!("../templates/story.txt");
 
-/// --new <文件夹>：建一个能直接跑的新游戏骨架，绝不覆盖已有 story.txt。
 fn scaffold_new_game(dir: &std::path::Path) -> Result<(), String> {
     let story = dir.join("story.txt");
     if story.exists() {
@@ -1199,11 +1160,9 @@ fn main() -> eframe::Result<()> {
         }
         return Ok(());
     }
-    // 发布包始终从 game.pak 播放，不接受编辑或剧本路径参数。
     let args = if !CREATOR && std::env::current_exe().is_ok_and(|p| p.with_file_name("game.pak").exists()) {
         Vec::new()
     } else { args };
-    // 创作者工具：--new <文件夹> 建新游戏骨架并退出，不开窗口
     if let Some(pos) = args.iter().position(|a| a == "--new") {
         let Some(name) = args.get(pos + 1) else {
             eprintln!("用法：rust-galgame-engine.exe --new <文件夹名>");
@@ -1221,7 +1180,6 @@ fn main() -> eframe::Result<()> {
             }
         }
     }
-    // 创作者工具：--check [剧本路径] 只检查剧本语法并退出，不开窗口
     if args.iter().any(|a| a == "--check") {
         let path = args
             .iter()

@@ -10,7 +10,6 @@ pub(super) enum Tab { Story, Background, Style }
 #[derive(Clone, Copy)]
 enum Action { History, Songs, Auto, Menu, Studio }
 
-/// Draw small line icons directly so they work with the bundled egui fonts.
 fn tool(ui: &mut egui::Ui, action: Action, label: &str, active: bool) -> bool {
     let (r, response) = ui.allocate_exact_size(vec2(76., 34.), Sense::click());
     let p = ui.painter();

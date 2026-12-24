@@ -58,12 +58,11 @@ impl App {
             for (i, (name, preset)) in Theme::presets().into_iter().enumerate() {
                 if ui.button(name).clicked() {
                     self.theme = preset;
-                    self.status = format!("★ 已应用预设：{}", name);
+                    self.status = format!("已应用预设：{}", name);
                 }
                 if i % 3 == 2 { ui.end_row(); }
             }
         });
-        // themes/ 目录里的模板文件：丢 .toml 进去就会出现在这里
         ui.collapsing("本地主题", |ui| {
             let theme_dir = self
                 .theme_path
@@ -86,7 +85,7 @@ impl App {
                 let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("theme").to_string();
                 if ui.button(&stem).clicked() {
                     self.theme = Theme::load(p);
-                    self.status = format!("★ 已加载 themes/{}.toml", stem);
+                    self.status = format!("已加载 themes/{}.toml", stem);
                 }
             }
         });
@@ -118,7 +117,7 @@ impl App {
         }
         if ui.button("恢复已保存的样式").clicked() {
             self.theme = Theme::load(&self.theme_path);
-            self.status = "★ theme.toml 已重载".into();
+            self.status = "theme.toml 已重载".into();
         }
         ui.separator();
     }
@@ -176,7 +175,7 @@ impl App {
                 match self.sync_entry(true) {
                     Ok(_) => {
                         self.script_error.clear();
-                        self.status = "★ 入口剧本已保存".into();
+                        self.status = "入口剧本已保存".into();
                     }
                     Err(e) => self.script_error = e,
                 }
