@@ -2,6 +2,8 @@
 
 RenRS 是一款用 Rust 编写的轻量级视觉小说引擎，灵感来自 Ren'Py。仓库附带完整示例《放学后的约定》。
 
+**[第一次使用，从这里开始](README_HOW_TO_USE.md)** · [剧本指令速查](docs/RULES.md) · [引擎架构与构建](src/README.md)
+
 ## 玩家
 
 完整解压玩家发布包，双击「放学后的约定.exe」。仓库源码不含可执行文件。
@@ -14,7 +16,7 @@ RenRS 是一款用 Rust 编写的轻量级视觉小说引擎，灵感来自 Ren'
 
 双击生成的 `creator.exe` 打开工作台，按 F1 显示或隐藏面板。可以先改一句台词，保存后双击「开始运行.bat」试玩。
 
-[主线](story.txt) · [支线](routes/) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [使用说明](README_HOW_TO_USE.md)
+[主线](story.txt) · [支线](routes/) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/)
 
 ## 发布游戏
 
