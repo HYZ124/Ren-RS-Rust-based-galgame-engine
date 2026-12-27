@@ -4,7 +4,7 @@
 
 ## 第一次创作
 
-双击 [creator.exe](creator.exe)。按 F1 隐藏或显示右侧工作台。
+使用源码时先按[构建说明](src/README.md)运行 `.\build.bat`。双击生成的 `creator.exe`，按 F1 隐藏或显示右侧工作台。
 
 | 想做什么 | 在哪里操作 |
 | --- | --- |

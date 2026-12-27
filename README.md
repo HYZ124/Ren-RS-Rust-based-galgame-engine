@@ -4,13 +4,15 @@ RenRS 是一款用 Rust 编写的轻量级视觉小说引擎，灵感来自 Ren'
 
 ## 玩家
 
-完整解压发布包，双击「放学后的约定.exe」。从仓库试玩可以打开 [玩家版](玩家版/) 文件夹里的同名程序。
+完整解压玩家发布包，双击「放学后的约定.exe」。仓库源码不含可执行文件。
 
 点击画面或按空格推进剧情，B 回顾，M 选歌，Esc 开关菜单。更多操作见[玩家说明](docs/玩家说明.txt)。
 
 ## 创作者
 
-双击 [creator.exe](creator.exe) 打开工作台，按 F1 显示或隐藏面板。可以先改一句台词，保存后双击「开始运行.bat」试玩。
+从源码开始时，在 Windows 上安装 Rust 和对应的编译工具，在仓库根目录的 PowerShell 运行 `.\build.bat`。首次构建需要下载依赖。详见[构建说明](src/README.md)。
+
+双击生成的 `creator.exe` 打开工作台，按 F1 显示或隐藏面板。可以先改一句台词，保存后双击「开始运行.bat」试玩。
 
 [主线](story.txt) · [支线](routes/) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [使用说明](README_HOW_TO_USE.md)
 

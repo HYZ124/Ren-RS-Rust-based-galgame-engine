@@ -2,9 +2,12 @@
 save1.txt
 preview.png
 
-# 工作台每次导出的独立副本和本地打包文件
+# 本地构建和导出
+/creator.exe
+/rust-galgame-engine.exe
+/玩家版/
 玩家版-[0-9]*/
-/放学后的约定-Windows-x64-*.zip
+/放学后的约定-Windows-*.zip
 
 # Windows 文件夹缓存
 Thumbs.db
