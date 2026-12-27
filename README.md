@@ -1,29 +1,37 @@
-# 放学后的约定 · RenRS 视觉小说引擎
+# RenRS · 视觉小说引擎 / Visual Novel Engine
 
-RenRS 是一款用 Rust 编写的轻量级视觉小说引擎，灵感来自 Ren'Py。仓库附带完整示例《放学后的约定》。
+[中文教程](README_HOW_TO_USE.md) · [English guide](docs/guide.en.md) · [引擎架构与构建](src/README.md)
 
-**[第一次使用，从这里开始](README_HOW_TO_USE.md)** · [剧本指令速查](docs/RULES.md) · [引擎架构与构建](src/README.md)
+RenRS 是一款用 Rust 编写的轻量级视觉小说引擎，灵感来自 Ren'Py。你可以用纯文本写分支故事，在工作台预览场景，再导出独立运行的 Windows 游戏。仓库附带完整示例《放学后的约定》。
 
-## 玩家
+RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'Py. Write branching stories in plain text, preview scenes in the editor, and export a standalone Windows game. The included sample, *An After-School Promise* (放学后的约定), shows how choices, dialogue, and character expressions work together.
 
-完整解压玩家发布包，双击「放学后的约定.exe」。仓库源码不含可执行文件。
+## 中文快速上手
 
-点击画面或按空格推进剧情，B 回顾，M 选歌，Esc 开关菜单。更多操作见[玩家说明](docs/玩家说明.txt)。
+**玩游戏**　完整解压玩家包，双击 `放学后的约定.exe`。点击或按空格继续，B 回顾，M 选歌，Esc 打开菜单存档或读档。[查看玩家说明](docs/玩家说明.txt)
 
-## 创作者
+**制作游戏**　仓库提供源码。已有两个 EXE 时直接从第 2 步开始。
 
-从源码开始时，在 Windows 上安装 Rust 和对应的编译工具，在仓库根目录的 PowerShell 运行 `.\build.bat`。首次构建需要下载依赖。详见[构建说明](src/README.md)。
+1. **构建**　在 Windows 上安装 Rust 和[编译工具](src/README.md)，在仓库根目录打开 PowerShell，运行 `.\build.bat`。
+2. **试写**　双击 `creator.exe`，在「剧本」里改一句台词，点「重载并预览」。按 F1 隐藏或显示工作台。
+3. **试玩**　点「保存剧本」，双击「开始运行.bat」，检查每条路线。
+4. **发布**　点「导出玩家版」，压缩新生成的整个编号文件夹，发给玩家。
 
-双击生成的 `creator.exe` 打开工作台，按 F1 显示或隐藏面板。可以先改一句台词，保存后双击「开始运行.bat」试玩。
+[主线](story.txt) · [支线](routes/) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [指令速查](docs/RULES.md)
 
-[主线](story.txt) · [支线](routes/) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/)
+## Quick start in English
 
-## 发布游戏
+**Play** — Extract the entire game ZIP and double-click `放学后的约定.exe`. Click or press Space to advance, B for history, M for music, and Esc to save or load from the menu.
 
-保存改动后，点击「导出玩家版」。每次导出都会新建一个编号文件夹。把整个文件夹或它的压缩包发给玩家即可。
+**Create** — The repository contains source code. If you already have both executables, start at step 2. The editor and sample game use Chinese, so the [English guide](docs/guide.en.md) pairs each action with its on-screen label.
 
-玩家版没有编辑入口。剧本、主题和图片收进 `game.pak`，音乐保留在 `assets/music/`。导出前请确认所有图片和 MP3 都有权分发。资源包不提供加密或防篡改。
+1. **Build** — Install Rust and the matching Windows build tools. Open PowerShell in the repository root and run `.\build.bat`.
+2. **Edit** — Open `creator.exe`, change a line in **剧本** (Script), and click **重载并预览** (Reload and preview). Press F1 to toggle the editor.
+3. **Test** — Click **保存剧本** (Save script), then run `开始运行.bat` to play through each route.
+4. **Share** — Click **导出玩家版** (Export game). Zip the entire newly numbered folder and share the ZIP.
 
-## 开发状态
+## 发布提示 / Release notes
 
-项目仍在开发中，MP3 播放功能有已知问题。
+导出会包含素材目录里的图片和 MP3，请先确认分发权限。玩家版没有编辑入口。`game.pak` 不加密，音乐保留在 `assets/music/`。MP3 播放仍有已知问题。
+
+Check that you can distribute all images and MP3s in the asset folders. The player build has no editor. The `game.pak` archive is unencrypted, and music stays in `assets/music/`. MP3 playback has known issues.

@@ -1,14 +1,24 @@
 # RenRS 上手指南
 
-**先改一句台词，再试一条分支，最后导出游戏。** 写故事只需要文本和素材，改引擎才需要读 Rust 代码。
+[返回首页](README.md) · [English guide](docs/guide.en.md) · [指令速查](docs/RULES.md)
 
-## 1. 跑起来
+跟着《放学后的约定》改一句台词、做两个选项，再导出自己的游戏。写故事不需要懂 Rust。
 
-- **拿到玩家包**　完整解压，双击「放学后的约定.exe」。点击或按空格继续，B 回顾，M 选歌，Esc 存读档。详见[玩家说明](docs/玩家说明.txt)。
-- **拿到仓库源码**　按[构建说明](src/README.md)安装 Rust 和编译工具。在有 `Cargo.toml` 的文件夹打开 PowerShell，运行 `.\build.bat`。首次构建需要联网。
-- **已有两个 EXE**　双击 `creator.exe` 打开工作台，按 F1 显示或隐藏面板。旁边的 `rust-galgame-engine.exe` 用于试玩和导出，请保留。
+## 1. 先看你手里有什么
 
-在「剧本」里找到「天空好漂亮」，改成「晚霞像不像草莓糖？」。点「重载并预览」，推进到 Yuki 第一句话。满意后点「保存剧本」，再双击「开始运行.bat」从玩家视角试玩。
+| 拿到的文件 | 怎么开始 |
+| --- | --- |
+| 玩家 ZIP | 完整解压到可写目录，双击 `放学后的约定.exe`。保留旁边的 `game.pak` 和 `assets/`。 |
+| 仓库源码 | 先按[构建说明](src/README.md)安装 Rust 和编译工具。在有 `Cargo.toml` 的文件夹打开 PowerShell，运行 `.\build.bat`。首次构建需要联网。 |
+| 已有两个 EXE | 双击 `creator.exe` 打开工作台。保留同目录的 `rust-galgame-engine.exe`，试玩和导出都会用到它。 |
+
+**只想玩游戏**　点击画面、按空格或回车推进，遇到选项就点击。按 B 回顾，M 选歌，Esc 打开菜单。退出前手动存档，只有一个存档位。详见[玩家说明](docs/玩家说明.txt)。
+
+**第一次改台词**
+
+1. 打开工作台的「剧本」，找到「天空好漂亮」，改成「晚霞像不像草莓糖？」。
+2. 点「重载并预览」，按 F1 收起工作台，推进到 Yuki 的第一句台词，看看修改是否生效。
+3. 再按 F1，点「保存剧本」。双击「开始运行.bat」，用玩家界面检查保存后的效果。
 
 ## 2. 看懂项目
 
@@ -28,7 +38,7 @@ story.txt 主线 ── include ── routes/ 支线
 
 ## 3. 写一个有选择的故事
 
-在示例项目的「剧本」里，临时用下面整段替换编辑框内容，点「重载并预览」。只想试读就先别保存，关闭再打开工作台即可恢复磁盘上的剧本。
+先保存你想保留的改动。把「剧本」编辑框里的内容临时换成下面整段，点「重载并预览」。只想试读这段示例时，不要点保存，退出并重新启动 `creator.exe` 就能恢复上次保存的剧本。
 
 ```text
 label start:
@@ -66,7 +76,7 @@ label goodbye:
 | [背景](assets/bg/) | 把横图放在这一层。写 `bg park` 就能加载 `park.png`。也可以在「背景」点「刷新图片」，选图后点「保存到当前场景」。 |
 | [人物](assets/chars/) | `char yuki normal left` 让 `yuki_normal.png` 在左边出场。`face yuki happy` 换成 `yuki_happy.png`，`hide yuki` 让她离场。 |
 | 鼠标触碰 | 放入同尺寸、同位置的透明 PNG `yuki_touch.png`。鼠标移开会恢复当前表情。想只给笑脸配触碰图，就用 `yuki_happy_touch.png`。 |
-| [音乐](assets/music/) | 放入 MP3，按 M 刷新歌单，点歌名播放。按文件名排序，可用 01、02 开头。 |
+| [音乐](assets/music/) | 按 M 打开歌单，点「打开音乐文件夹」。放入 MP3 后点「刷新歌单」，再点歌名播放。按文件名排序，可用 01、02 开头。 |
 | [对话框](theme.toml) | 在「样式」里选[主题](themes/)、调字号和颜色，点「保存样式」。 |
 
 ## 5. 检查和发布
@@ -84,4 +94,6 @@ label goodbye:
 .\creator.exe MyGame/story.txt
 ```
 
-检查新项目时把命令里的 `story.txt` 改成 `MyGame/story.txt`。想了解程序怎样执行这些指令，继续看[引擎源码导读](src/README.md)。
+以后重新打开项目只需运行第二行。检查新项目用 `.\creator.exe --check MyGame/story.txt | Out-String`。试玩新项目用 `.\rust-galgame-engine.exe MyGame/story.txt`，根目录的「开始运行.bat」始终打开仓库示例。
+
+想了解程序怎样执行这些指令，继续看[引擎源码导读](src/README.md)。
