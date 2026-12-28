@@ -10,7 +10,7 @@ If you have a game ZIP, extract it to a folder you can write to. Open `放学后
 
 | Action | Key or button |
 | --- | --- |
-| Show the full line, then advance | Click, Space, or Enter. Click a choice to select it. |
+| Show the full line, then advance | Click, Space, or Enter. Click a choice or press 1–9 to select it in order. |
 | Read earlier dialogue | B or **回顾** |
 | Play music | M or **歌单**. Click a song to play it. |
 | Advance automatically | **自动**. Playback waits at choices. Click **暂停** to stop auto-advance. |
@@ -66,6 +66,19 @@ Keep the indentation under `menu:`. A `label` names a scene, `jump` goes to it, 
 The sample [main script](../story.txt) uses `include routes/weekend.txt` to load [separate routes](../routes/weekend.txt). The library and park routes both use `call bookmark` to play a shared scene. A `return` resumes the calling route on the next line. Edit route files in a UTF-8 text editor, save them, then click **重载并预览**. Use **跳到故事线** (Jump to route) to preview a specific label.
 
 ## 4. Find the right file
+
+Open **角色** (Characters) to preview PNGs. Choose a character and expression, then hover over the portrait to test the reaction. Select a position and optionally **镜像** (Mirror). Click **复制上场** (Copy entrance), **复制走位** (Copy movement), or **复制台词** (Copy dialogue starter), then paste into **剧本**. Add your own text after the dialogue starter.
+
+```text
+role yuki Snow #e3caff
+char yuki normal left
+yuki: Over here!
+move yuki center
+yuki[happy]: Found you!
+end
+```
+
+Define a display name and optional color once with `role`. Keep using the ID in commands and filenames. Here, Snow walks to the center and smiles. Use `mirror yuki on` to flip the portrait or `touch yuki off` to disable hover reactions. Use `off` and `on` respectively to reverse these settings. Both reset on leaving the scene with `hide`. See the [character example](../examples/characters.txt).
 
 | Folder or file | How to use it |
 | --- | --- |

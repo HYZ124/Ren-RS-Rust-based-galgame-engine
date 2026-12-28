@@ -5,7 +5,7 @@ const INK: Color32 = Color32::from_rgb(39, 31, 44);
 const PAPER: Color32 = Color32::from_rgb(255, 247, 235);
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tab { Story, Background, Style }
+pub(super) enum Tab { Story, Characters, Background, Style }
 
 #[derive(Clone, Copy)]
 enum Action { History, Songs, Auto, Menu, Studio }

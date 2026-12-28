@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(test), not(debug_assertions)), windows_subsystem = "windows")]
 
 mod background;
+mod characters;
 mod controls;
 mod music;
 mod package;
@@ -10,6 +11,7 @@ mod script;
 mod studio;
 mod theme;
 
+use characters::CharState;
 use controls::Tab;
 use eframe::egui;
 use egui::{
@@ -25,13 +27,6 @@ const CREATOR: bool = cfg!(feature = "creator");
 const TITLE: &str = if CREATOR { "创作者工作台" } else { "放学后的约定" };
 const DEMO_SCRIPT: &str = "bg sunset\n这是一个后备示例：把 story.txt 放在程序同目录即可。\n";
 
-#[derive(Clone)]
-struct CharState {
-    expr: String,
-    pos: String,
-    entered_at: f64,
-}
-
 struct App {
     script_text: String,
     saved_entry: Option<String>,
@@ -43,6 +38,7 @@ struct App {
     returns: Vec<usize>,
     entered_idx: Option<usize>,
     bg_editor: background::Editor,
+    portraits: characters::Browser,
     background: String,
     prev_background: String,
     bg_changed_at: f64,
@@ -143,6 +139,7 @@ impl App {
             returns: Vec::new(),
             entered_idx: None,
             bg_editor: Default::default(),
+            portraits: Default::default(),
             background: "sunset".into(),
             prev_background: "sunset".into(),
             bg_changed_at: -10.0,
@@ -220,7 +217,20 @@ impl App {
                     self.idx = self.script.steps.len();
                 }
                 Step::Face { id, expr } => {
-                    if let Some(c) = self.chars.get_mut(&id) { c.expr = expr; }
+                    if let Some(c) = self.actor_mut(&id) { c.expr = expr; }
+                    self.idx += 1;
+                }
+                Step::Move(id, pos) => {
+                    let animated = self.theme.animations;
+                    if let Some(c) = self.actor_mut(&id) { c.move_to(pos, now, animated); }
+                    self.idx += 1;
+                }
+                Step::Mirror(id, on) => {
+                    if let Some(c) = self.actor_mut(&id) { c.mirrored = on; }
+                    self.idx += 1;
+                }
+                Step::Touch(id, on) => {
+                    if let Some(c) = self.actor_mut(&id) { c.touch = on; }
                     self.idx += 1;
                 }
                 Step::Background(name) => {
@@ -238,9 +248,9 @@ impl App {
                         .entry(id)
                         .and_modify(|c| {
                             c.expr = expr.clone();
-                            c.pos = pos.clone();
+                            c.move_to(pos.clone(), now, false);
                         })
-                        .or_insert(CharState { expr, pos, entered_at: now });
+                        .or_insert_with(|| CharState::new(expr, pos, now));
                     self.idx += 1;
                 }
                 Step::HideChar(id) => {
@@ -264,7 +274,7 @@ impl App {
                         self.fav_popup = Some((id.clone(), delta, now));
                         self.backlog.push((
                             String::new(),
-                            format!("♥ {} 好感度 {:+}（现在 {}）", id, delta, new),
+                            format!("♥ {} 好感度 {:+}（现在 {}）", self.script.speaker(&id, self.theme.accent).0, delta, new),
                         ));
                     }
                     self.idx += 1;
@@ -398,6 +408,7 @@ impl App {
                 self.script_error.clear();
                 self.textures.clear();
                 self.masks.clear();
+                self.portraits = Default::default();
                 self.restart(now);
                 self.status = if self.script_warnings.is_empty() {
                     "剧本已重载，条规检查通过".into()
@@ -418,7 +429,7 @@ impl App {
             s.push_str(&format!("return={}\n", addr));
         }
         for (id, c) in &self.chars {
-            s.push_str(&format!("char {} {} {}\n", id, c.expr, c.pos));
+            s.push_str(&format!("char {} {} {} {} {}\n", id, c.expr, c.pos, c.mirrored as u8, c.touch as u8));
         }
         let mut fav_ids: Vec<&String> = self.favs.keys().collect();
         fav_ids.sort();
@@ -482,11 +493,7 @@ impl App {
                 if let Some(id) = it.next() {
                     self.chars.insert(
                         id.to_string(),
-                        CharState {
-                            expr: it.next().unwrap_or("normal").into(),
-                            pos: it.next().unwrap_or("center").into(),
-                            entered_at: now,
-                        },
+                        CharState::from_save(it, now),
                     );
                 }
             }
@@ -570,9 +577,6 @@ impl App {
         if now - self.bg_changed_at < 0.7 {
             ctx.request_repaint();
         }
-        if self.chars.values().any(|c| now - c.entered_at < 0.4) {
-            ctx.request_repaint();
-        }
         if self.fav_popup.as_ref().map(|(_, _, at)| now - at < 1.8).unwrap_or(false) {
             ctx.request_repaint();
         }
@@ -653,39 +657,14 @@ impl App {
                     draw_petals(&painter, rect, now);
                 }
 
-                let speaker_lower = self
-                    .current_text()
-                    .and_then(|(s, _)| s)
-                    .map(|s| s.to_lowercase());
-                let char_list: Vec<(String, CharState)> =
-                    self.chars.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-                let bottom_y = rect.bottom() + 14.;
-                let pointer = ctx.pointer_hover_pos().filter(|p| {
-                    rect.contains(*p) && !tools.contains(*p) && !self.overlay_open() && self.current_choice().is_none()
-                        && (self.is_end() || p.y < rect.bottom() - self.theme.textbox_height - self.theme.textbox_margin)
-                });
-                for (id, c) in &char_list {
-                    let speaking = speaker_lower
-                        .as_ref()
-                        .map(|s| s == &id.to_lowercase())
-                        .unwrap_or(true);
-                    let tex = self.find_char_texture(ctx, id, &c.expr);
-                    draw_character(&painter, rect, bottom_y, id, c, speaking, tex, now,
-                        self.theme.animations, |key, r, size| {
-                            let p = pointer?;
-                            if !sprite_hit(r, size, self.masks.get(key)?, p) { return None; }
-                            let specific = format!("assets/chars/{}_{}_touch.png", id, c.expr);
-                            self.get_texture(ctx, &specific)
-                                .or_else(|| self.get_texture(ctx, &format!("assets/chars/{}_touch.png", id)))
-                                .map(|(handle, _)| handle)
-                        });
-                }
+                self.draw_cast(&painter, rect, tools, now);
 
                 if let Some((fid, delta, at)) = &self.fav_popup {
                     let age = (now - at) as f32;
                     if age < 1.8 {
                         let alpha = if age > 1.3 { (1.8 - age) / 0.5 } else { 1.0 };
-                        let txt = format!("♥ {} {:+}", fid, delta);
+                        let (name, color) = self.script.speaker(fid, self.theme.accent);
+                        let txt = format!("♥ {name} {delta:+}");
                         let cx = rect.center().x;
                         let cy = rect.top() + 112.0 - age * 10.0;
                         painter.text(
@@ -693,7 +672,7 @@ impl App {
                             Align2::CENTER_CENTER,
                             &txt,
                             FontId::proportional(24.0),
-                            alpha_of(self.theme.accent, alpha),
+                            alpha_of(color, alpha),
                         );
                     }
                 }
@@ -706,7 +685,20 @@ impl App {
         if let Some(options) = self.current_choice().filter(|_| !self.overlay_open()) {
             let radius = self.theme.corner_radius;
             let fill = self.theme.textbox_fill();
-            let mut chosen: Option<String> = None;
+            let mut chosen = None;
+            if !self.show_editor && !ctx.wants_keyboard_input() {
+                use egui::Key::*;
+                let keys = [Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9];
+                chosen = ctx.input(|i| i.events.iter().find_map(|event| {
+                    if let egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } = event {
+                        if modifiers.is_none() {
+                            let index = keys.iter().position(|k| k == key)?;
+                            return options.get(index).map(|(_, target)| target.clone());
+                        }
+                    }
+                    None
+                }));
+            }
             Area::new(Id::new("choices"))
                 .anchor(Align2::CENTER_CENTER, stage_rect.center() - ctx.screen_rect().center())
                 .show(ctx, |ui| {
@@ -764,8 +756,9 @@ impl App {
                         .show(ui, |ui| {
                             ui.set_min_size(Vec2::new(width - 2. * pad - 12., th.textbox_height - top - 18.));
                             if let Some(name) = &speaker {
+                                let (display, color) = self.script.speaker(name, accent);
                                 ui.label(
-                                    RichText::new(name).strong().size(th.name_size).color(accent),
+                                    RichText::new(display).strong().size(th.name_size).color(color),
                                 );
                                 ui.add_space(6.0);
                             }
@@ -830,7 +823,8 @@ impl App {
                         for (who, text) in &self.backlog {
                             ui.horizontal_wrapped(|ui| {
                                 if !who.is_empty() {
-                                    ui.label(RichText::new(who).strong().color(self.theme.accent));
+                                    let (name, color) = self.script.speaker(who, self.theme.accent);
+                                    ui.label(RichText::new(name).strong().color(color));
                                     ui.label("：");
                                 }
                                 ui.label(text);
@@ -984,59 +978,19 @@ fn expr_face(expr: &str) -> &'static str {
 }
 
 // 用原表情检测触碰，避免换图后反复触发。
-fn sprite_hit(r: Rect, [w, h]: [usize; 2], mask: &[bool], p: Pos2) -> bool {
+fn sprite_hit(r: Rect, [w, h]: [usize; 2], mask: &[bool], p: Pos2, mirrored: bool) -> bool {
     if !r.contains(p) { return false; }
     let x = ((p.x - r.left()) / r.width() * w as f32) as usize;
     let y = ((p.y - r.top()) / r.height() * h as f32) as usize;
-    x < w && y < h && mask.get(y * w + x).copied().unwrap_or(false)
+    if x >= w || y >= h { return false; }
+    let x = if mirrored { w - 1 - x } else { x };
+    mask.get(y * w + x).copied().unwrap_or(false)
 }
 
-fn draw_character(
-    painter: &egui::Painter,
-    area: Rect,
-    bottom_y: f32,
-    id: &str,
-    c: &CharState,
-    speaking: bool,
-    tex: Option<(String, TextureHandle, [usize; 2])>,
-    now: f64,
-    animations: bool,
-    touch: impl FnOnce(&str, Rect, [usize; 2]) -> Option<TextureHandle>,
+fn draw_placeholder(
+    painter: &egui::Painter, id: &str, c: &CharState, cx: f32, bottom_y: f32,
+    span_h: f32, enter: f32, dim: f32,
 ) {
-    let frac = match c.pos.to_lowercase().as_str() {
-        "left" | "左" => 0.26,
-        "right" | "右" => 0.74,
-        _ => 0.5,
-    };
-    let cx = area.left() + area.width() * frac;
-    let enter = if animations { ((now - c.entered_at) / 0.35).clamp(0.0, 1.0) as f32 } else { 1.0 };
-    let slide = (1.0 - enter) * 26.0;
-    let dim = if speaking { 1.0f32 } else { 0.79 };
-    let span_h = (bottom_y - area.top()).max(200.0);
-
-    if let Some((key, handle, [w, h])) = tex {
-        let slot_h = (span_h * 0.83).min(area.width() * 0.67);
-        let aspect = h as f32 / (w as f32).max(1.0);
-        let slot_w = slot_h / aspect.max(0.05);
-        let r = Rect::from_center_size(
-            Pos2::new(cx, bottom_y - slot_h / 2.0 + slide),
-            Vec2::new(slot_w, slot_h),
-        );
-        let handle = touch(&key, r, [w, h]).unwrap_or(handle);
-        painter.image(
-            handle.id(),
-            r,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::from_rgba_unmultiplied(
-                (255.0 * dim) as u8,
-                (255.0 * dim) as u8,
-                (255.0 * dim) as u8,
-                (enter * 255.0) as u8,
-            ),
-        );
-        return;
-    }
-
     let base = id_color(id);
     let body = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (enter * 235.0 * dim) as u8);
     let dark = Color32::from_rgba_unmultiplied(
@@ -1048,11 +1002,11 @@ fn draw_character(
     let skin = Color32::from_rgba_unmultiplied(255, 232, 214, (enter * 255.0 * dim) as u8);
     let body_h = span_h * 0.42;
     let body_r = Rect::from_center_size(
-        Pos2::new(cx, bottom_y - body_h / 2.0 + slide),
+        Pos2::new(cx, bottom_y - body_h / 2.0),
         Vec2::new(120.0, body_h),
     );
     painter.rect_filled(body_r, Rounding::same(16.0), body);
-    let head_c = Pos2::new(cx, bottom_y - body_h - 58.0 + slide);
+    let head_c = Pos2::new(cx, bottom_y - body_h - 58.0);
     painter.circle_filled(head_c, 54.0, skin);
     painter.circle_filled(Pos2::new(head_c.x, head_c.y - 16.0), 56.0, dark);
     painter.circle_filled(Pos2::new(head_c.x, head_c.y + 4.0), 50.0, skin);
@@ -1063,10 +1017,10 @@ fn draw_character(
         FontId::proportional(24.0),
         Color32::from_rgba_unmultiplied(70, 50, 60, (enter * 255.0 * dim) as u8),
     );
-    let name_r = Rect::from_center_size(Pos2::new(cx, bottom_y + 18.0 + slide), Vec2::new(120.0, 28.0));
+    let name_r = Rect::from_center_size(Pos2::new(cx, bottom_y + 18.0), Vec2::new(120.0, 28.0));
     painter.rect_filled(name_r, Rounding::same(14.0), Color32::from_rgba_unmultiplied(20, 16, 28, (enter * 210.0) as u8));
     painter.text(
-        Pos2::new(cx, bottom_y + 19.0 + slide),
+        Pos2::new(cx, bottom_y + 19.0),
         Align2::CENTER_CENTER,
         id,
         FontId::proportional(16.0),
@@ -1341,7 +1295,43 @@ mod tests {
     #[test]
     fn transparent_pixels_and_edges_do_not_trigger_touch() {
         let r = Rect::from_min_size(Pos2::new(10., 20.), Vec2::new(100., 100.));
-        let hit = |x, y| sprite_hit(r, [2, 2], &[false, true, true, false], Pos2::new(x, y));
+        let hit = |x, y| sprite_hit(r, [2, 2], &[false, true, true, false], Pos2::new(x, y), false);
+        assert!(sprite_hit(r, [2, 2], &[false, true, true, false], Pos2::new(15., 25.), true));
         assert!(!hit(15., 25.) && hit(90., 25.) && !hit(110., 20.) && !hit(9., 20.));
+    }
+
+    #[test]
+    fn role_and_stage_directions_survive_save() {
+        let mut app = game("role yuki 小雪 #ffbb88\nchar yuki normal left\n开场\nmove yuki right\nmirror yuki on\ntouch yuki off\nyuki[shy]：你好\nhide yuki\n再见");
+        assert_eq!(app.script.speaker("Yuki", Color32::WHITE), ("小雪", Color32::from_rgb(255,187,136)));
+        next(&mut app);
+        let c = &app.chars["yuki"];
+        assert_eq!(c.expr, "shy");
+        assert!((c.position(1.175, true) - 0.5).abs() < 0.001);
+        assert_eq!(c.position(1., false), 0.74);
+        assert_eq!(app.backlog.last().unwrap().1, "你好");
+        let dir = PathBuf::from(format!("target/test-role-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        app.story_path = dir.join("story.txt");
+        app.save_game();
+        next(&mut app);
+        assert!(app.chars.is_empty());
+        app.load_game(5.);
+        let c = &app.chars["yuki"];
+        assert!(c.mirrored && !c.touch && c.pos == "right" && c.expr == "shy");
+        assert!(c.sprite_uv().min.x > c.sprite_uv().max.x);
+        let old = CharState::from_save("normal center".split_whitespace(), 0.);
+        assert!(old.touch && !old.mirrored);
+        app.restart(6.);
+        assert!(app.chars["yuki"].touch && !app.chars["yuki"].mirrored);
+    }
+
+    #[test]
+    fn invalid_stage_directions_report_the_line() {
+        for line in ["role yuki", "role yuki 小雪 #123", "mirror yuki yes",
+                     "move yuki up", "touch yuki", "yuki[]: hi", "role Yuki 雪"] {
+            let err = script::parse_script(&format!("role yuki 小雪\n{line}")).err().unwrap();
+            assert!(err.starts_with("第2行"), "{err}");
+        }
     }
 }

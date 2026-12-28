@@ -18,7 +18,8 @@ impl App {
                     });
                 });
                 ui.horizontal(|ui| {
-                    for (tab, text) in [(Tab::Story, "剧本"), (Tab::Background, "背景"), (Tab::Style, "样式")] {
+                    for (tab, text) in [(Tab::Story, "剧本"), (Tab::Characters, "角色"),
+                                        (Tab::Background, "背景"), (Tab::Style, "样式")] {
                         ui.selectable_value(&mut self.tab, tab, RichText::new(text).size(16.));
                     }
                 });
@@ -26,6 +27,7 @@ impl App {
                 egui::ScrollArea::vertical().id_salt(self.tab as usize).show(ui, |ui| {
                     match self.tab {
                         Tab::Story => self.story_tab(ui, now),
+                        Tab::Characters => self.character_panel(ui),
                         Tab::Background => self.background_panel(ui),
                         Tab::Style => self.style_tab(ui),
                     }
@@ -144,13 +146,15 @@ impl App {
             }
         });
         ui.collapsing("剧本速查", |ui| {
+            ui.monospace("role yuki 小雪 #ffccaa\nyuki[happy]: 明天见！\nmove yuki center\nmirror yuki on\ntouch yuki off");
             ui.monospace("face yuki shy     换表情\ncall memory       插入支线\nreturn            返回调用处\njump ending       跳转\nend               结束全剧\ninclude routes/weekend.txt");
         });
         if !self.favs.is_empty() {
             let mut ids: Vec<&String> = self.favs.keys().collect();
             ids.sort();
             for id in ids {
-                ui.label(RichText::new(format!("♥ {}：{}", id, self.favs[id])).color(self.theme.accent));
+                let (name, color) = self.script.speaker(id, self.theme.accent);
+                ui.label(RichText::new(format!("♥ {}：{}", name, self.favs[id])).color(color));
             }
         }
         egui::ScrollArea::vertical()

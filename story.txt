@@ -1,5 +1,7 @@
 # 鼠标移到人物身上试试。F1 可以重载剧本、按标签预览。
 # menu 每个选项下写一条 jump。支线文件在本页末尾引入。
+role yuki Yuki #e3caff
+role alice Alice #ffccaa
 label start:
     bg sunset
     char yuki happy left
@@ -7,10 +9,8 @@ label start:
     放学后的教室，夕阳把窗边染成了橘色。
     Yuki: 喂，Alice！你看，天空好漂亮。
     Alice: 嗯……今天的云，像棉花糖一样呢。
-    face yuki shy
-    Yuki: 那个……下个周末，你有空吗？
-    face alice surprise
-    Alice: 周末？怎么啦，突然问这个。
+    yuki[shy]: 那个……下个周末，你有空吗？
+    alice[surprise]: 周末？怎么啦，突然问这个。
     Yuki: 想、想和你一起去……
 
     menu:

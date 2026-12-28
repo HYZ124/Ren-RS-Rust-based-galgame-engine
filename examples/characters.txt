@@ -1,0 +1,29 @@
+role yuki 小雪 #e3caff
+role alice 爱丽丝 #ffccaa
+label start:
+    bg library
+    char yuki normal left
+    yuki: 这本书，是谁放在这里的？
+    move yuki center
+    touch yuki off
+    yuki[shy]: 书签上好像写着我的名字……
+    move yuki left
+    touch yuki on
+    char alice normal right
+    mirror alice on
+    alice[happy]: 被你发现啦！
+    menu:
+        "把书签夹回书里":
+            jump keep
+        "把书签递给她":
+            jump share
+label keep:
+    fav yuki +5
+    yuki[happy]: 那我就好好收着。
+    jump finish
+label share:
+    alice[shy]: 我们一人一半，好不好？
+label finish:
+    mirror alice off
+    alice: 明天，还是这个时间见。
+    end

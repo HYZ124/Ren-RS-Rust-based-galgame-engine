@@ -5,6 +5,9 @@ pub enum Step {
     Background(String),
     ShowChar { id: String, expr: String, pos: String },
     HideChar(String),
+    Move(String, String),
+    Mirror(String, bool),
+    Touch(String, bool),
     Say { speaker: String, text: String },
     Narrate(String),
     Choice(Vec<(String, String)>),
@@ -18,7 +21,14 @@ pub enum Step {
     IfFav { id: String, op: String, value: i32, target: String },
 }
 
+#[derive(Debug, PartialEq)]
+pub struct Role {
+    pub name: String,
+    pub color: Option<[u8; 3]>,
+}
+
 pub struct Script {
+    pub roles: HashMap<String, Role>,
     pub steps: Vec<Step>,
     pub labels: HashMap<String, usize>,
     // 展开支线后的行号从 1 开始，sources 保存原文件位置。
@@ -44,7 +54,7 @@ impl Script {
         let mut text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
         if path == entry && &text != editor { return Err(changed.into()); }
         let current = parse_project(entry, editor)?;
-        if current.steps != self.steps || current.sources != self.sources {
+        if current.roles != self.roles || current.steps != self.steps || current.sources != self.sources {
             return Err(changed.into());
         }
         let mut rows = text.split_inclusive('\n');
@@ -98,7 +108,12 @@ impl Script {
                             "label 建议小写蛇形命名（a-z0-9_），如 {} -> {}", name, name.to_lowercase().replace('-', "_"))));
                     }
                 }
-                Step::Call(_) | Step::Face { .. } | Step::Background(_) => {}
+                Step::Call(_) | Step::Background(_) => {}
+                Step::Face { id, .. } | Step::Move(id, _) | Step::Mirror(id, _) | Step::Touch(id, _) => {
+                    if !first_show.contains_key(&id.to_lowercase()) {
+                        out.push((ln, format!("角色 {id} 没有上场，先写 char {id} normal center")));
+                    }
+                }
                 Step::Jump(_) | Step::Return | Step::End => { blocked = true; }
                 Step::Choice(opts) => {
                     if opts.len() < 2 {
@@ -197,6 +212,7 @@ pub fn parse_expanded(path: &std::path::Path, text: &str) -> Result<(Script, Str
 }
 
 pub fn parse_script(text: &str) -> Result<Script, String> {
+    let mut roles = HashMap::new();
     let mut steps: Vec<Step> = Vec::new();
     let mut step_lines: Vec<usize> = Vec::new();
     let mut labels: HashMap<String, usize> = HashMap::new();
@@ -286,6 +302,40 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         let rest = parts.next().unwrap_or("").trim();
 
         match cmd {
+            "role" => {
+                let bad = || format!("第{lineno}行：用法 role yuki 小雪 #ffccaa，颜色可省略");
+                let (id, name) = rest.split_once(char::is_whitespace).ok_or_else(bad)?;
+                let name = name.trim();
+                let (name, color) = match name.rsplit_once(char::is_whitespace) {
+                    Some((name, hex)) if hex.starts_with('#') => {
+                        let hex = &hex[1..];
+                        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(bad()); }
+                        let [_, r, g, b] = u32::from_str_radix(hex, 16).map_err(|_| bad())?.to_be_bytes();
+                        (name.trim_end(), Some([r, g, b]))
+                    }
+                    _ => (name, None),
+                };
+                if name.starts_with('#') || name.is_empty() { return Err(bad()); }
+                if roles.insert(id.to_lowercase(), Role { name: name.into(), color }).is_some() {
+                    return Err(format!("第{lineno}行：重复定义角色 {id}"));
+                }
+            }
+            "move" | "mirror" | "touch" => {
+                let mut args = rest.split_whitespace();
+                let hint = if cmd == "move" { "left / center / right" } else { "on / off" };
+                let bad = || format!("第{lineno}行：用法 {cmd} 角色id {hint}");
+                let id = args.next().ok_or_else(bad)?.into();
+                let value = args.next().ok_or_else(bad)?;
+                if args.next().is_some() { return Err(bad()); }
+                let step = match (cmd, value) {
+                    ("move", "left" | "center" | "right" | "左" | "中" | "右") => Step::Move(id, value.into()),
+                    ("mirror", "on" | "off") => Step::Mirror(id, value == "on"),
+                    ("touch", "on" | "off") => Step::Touch(id, value == "on"),
+                    _ => return Err(bad()),
+                };
+                step_lines.push(lineno);
+                steps.push(step);
+            }
             "face" => {
                 let args: Vec<_> = rest.split_whitespace().collect();
                 let [id, expr] = args.as_slice() else {
@@ -346,6 +396,14 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
             _ => {
                 step_lines.push(lineno);
                 if let Some((speaker, text)) = split_say(line) {
+                    let speaker = if let Some((id, expr)) = speaker.strip_suffix(']').and_then(|v| v.split_once('[')) {
+                        if id.is_empty() || expr.is_empty() || expr.contains(['[', ']']) {
+                            return Err(format!("第{lineno}行：用法 yuki[happy]: 台词"));
+                        }
+                        steps.push(Step::Face { id: id.into(), expr: expr.into() });
+                        step_lines.push(lineno);
+                        id.to_owned()
+                    } else { speaker };
                     steps.push(Step::Say { speaker, text });
                 } else {
                     steps.push(Step::Narrate(line.to_string()));
@@ -377,7 +435,7 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         }
     }
 
-    Ok(Script { steps, labels, step_lines, sources: Vec::new() })
+    Ok(Script { roles, steps, labels, step_lines, sources: Vec::new() })
 }
 
 fn split_say(line: &str) -> Option<(String, String)> {
@@ -386,7 +444,7 @@ fn split_say(line: &str) -> Option<(String, String)> {
             let who = who.trim();
             let what = what.trim();
             if !who.is_empty()
-                && who.len() <= 24
+                && who.split('[').next().unwrap_or("").chars().count() <= 24
                 && !who.contains(' ')
                 && !who.contains('　')
                 && !what.is_empty()

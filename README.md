@@ -8,7 +8,7 @@ RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'P
 
 ## 中文快速上手
 
-**玩游戏**　完整解压玩家包，双击 `放学后的约定.exe`。点击或按空格继续，B 回顾，M 选歌，Esc 打开菜单存档或读档。[查看玩家说明](docs/玩家说明.txt)
+**玩游戏**　完整解压玩家包，双击 `放学后的约定.exe`。点击或按空格继续，数字键 1–9 选分支，B 回顾，M 选歌，Esc 打开菜单存档或读档。[查看玩家说明](docs/玩家说明.txt)
 
 **制作游戏**　仓库提供源码。已有两个 EXE 时直接从第 2 步开始。
 
@@ -17,11 +17,11 @@ RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'P
 3. **试玩**　点「保存剧本」，双击「开始运行.bat」，检查每条路线。
 4. **发布**　点「导出玩家版」，压缩新生成的整个编号文件夹，发给玩家。
 
-[主线](story.txt) · [支线](routes/) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [指令速查](docs/RULES.md)
+[主线](story.txt) · [支线](routes/) · [角色演出示例](examples/characters.txt) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [指令速查](docs/RULES.md)
 
 ## Quick start in English
 
-**Play** — Extract the entire game ZIP and double-click `放学后的约定.exe`. Click or press Space to advance, B for history, M for music, and Esc to save or load from the menu.
+**Play** — Extract the entire game ZIP and double-click `放学后的约定.exe`. Click or press Space to advance, 1–9 to choose a route, B for history, M for music, and Esc to save or load from the menu.
 
 **Create** — The repository contains source code. If you already have both executables, start at step 2. The editor and sample game use Chinese, so the [English guide](docs/guide.en.md) pairs each action with its on-screen label.
 

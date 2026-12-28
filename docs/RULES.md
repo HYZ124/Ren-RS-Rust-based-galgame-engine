@@ -9,8 +9,13 @@
 ## 剧本命令速查
 
     bg <名字>                 换背景
+    role yuki 小雪 #e3caff    全剧显示名和可选的名字颜色
     char <id> <表情> <位置>    角色上场（left / center / right）
     face <id> <表情>           原地换表情
+    yuki[happy]: 明天见！      换表情并说话
+    move yuki center          移到中央，关闭动画时直接到位
+    mirror yuki on            水平翻转立绘，off 恢复
+    touch yuki off            暂停触碰反应，on 恢复
     menu:                     缩进写 "选项":，下一行再缩进写 jump 标签
     call <名>                  插入一段剧情
     return                    回到 call 的下一行，没有调用者时结束

@@ -14,6 +14,7 @@
 
 | 功能 | 源码 |
 | --- | --- |
+| 角色 | [characters.rs](characters.rs) 管角色状态、走位、显示名、镜像和角色素材预览。 |
 | 玩家操作 | [controls.rs](controls.rs) 处理工具栏和菜单，[music.rs](music.rs) 播放歌单。存读档在 [main.rs](main.rs)。 |
 | 创作和预览 | [studio.rs](studio.rs) 组织工作台，[background.rs](background.rs) 选图和换景，[theme.rs](theme.rs) 读写样式。 |
 | 导出与加载 | [package.rs](package.rs) 将展开后的剧本、样式和图片写进 `game.pak`，单独复制 MP3。玩家程序从包里加载内容。 |
