@@ -1,12 +1,14 @@
 # RenRS · 视觉小说引擎 / Visual Novel Engine
 
-[中文教程](README_HOW_TO_USE.md) · [English guide](docs/guide.en.md) · [引擎架构与构建](src/README.md)
+[中文入门](README_HOW_TO_USE.md) · [TXT 剧本教程](docs/剧本教程.md) · [数值与气泡教程](docs/数值教程.md) · [English guide](docs/guide.en.md) · [引擎架构与构建](src/README.md)
 
 RenRS 是一款用 Rust 编写的轻量级视觉小说引擎，灵感来自 Ren'Py。你可以用纯文本写分支故事，在工作台预览场景，再导出独立运行的 Windows 游戏。仓库附带完整示例《放学后的约定》。
 
 RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'Py. Write branching stories in plain text, preview scenes in the editor, and export a standalone Windows game. The included sample, *An After-School Promise* (放学后的约定), shows how choices, dialogue, and character expressions work together.
 
 ## 中文快速上手
+
+在工作台的「数值」页编辑 `values.ini`，给角色起数值名、设定结局条件和随机气泡。玩家按 **V** 查看数值。
 
 **玩游戏**　完整解压玩家包，双击 `放学后的约定.exe`。点击或按空格继续，数字键 1–9 选分支，B 回顾，M 选歌，Esc 打开菜单存档或读档。[查看玩家说明](docs/玩家说明.txt)
 
@@ -20,6 +22,8 @@ RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'P
 [主线](story.txt) · [支线](routes/) · [角色演出示例](examples/characters.txt) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [指令速查](docs/RULES.md)
 
 ## Quick start in English
+
+Use the **数值** tab to define custom stats, conditional routes and floating phrases in `values.ini`. Press **V** in the game to view stats.
 
 **Play** — Extract the entire game ZIP and double-click `放学后的约定.exe`. Click or press Space to advance, 1–9 to choose a route, B for history, M for music, and Esc to save or load from the menu.
 

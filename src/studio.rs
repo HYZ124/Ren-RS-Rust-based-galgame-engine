@@ -18,7 +18,7 @@ impl App {
                     });
                 });
                 ui.horizontal(|ui| {
-                    for (tab, text) in [(Tab::Story, "剧本"), (Tab::Characters, "角色"),
+                    for (tab, text) in [(Tab::Story, "剧本"), (Tab::Characters, "角色"), (Tab::Values, "数值"),
                                         (Tab::Background, "背景"), (Tab::Style, "样式")] {
                         ui.selectable_value(&mut self.tab, tab, RichText::new(text).size(16.));
                     }
@@ -26,6 +26,7 @@ impl App {
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt(self.tab as usize).show(ui, |ui| {
                     match self.tab {
+                        Tab::Values => self.values_tab(ui, now),
                         Tab::Story => self.story_tab(ui, now),
                         Tab::Characters => self.character_panel(ui),
                         Tab::Background => self.background_panel(ui),
@@ -36,6 +37,10 @@ impl App {
     }
 
     fn export_game(&mut self) {
+        if self.value_editor.as_ref().is_some_and(values::Editor::dirty) {
+            self.status = "请先保存数值配置。".into();
+            return;
+        }
         if self.saved_entry.as_ref() != Some(&self.script_text) || self.bg_editor.preview.is_some()
             || self.theme != Theme::load(&self.theme_path) {
             self.status = "请先保存剧本、样式，或结束背景预览再导出。".into();
@@ -126,7 +131,7 @@ impl App {
 
     fn story_tab(&mut self, ui: &mut egui::Ui, now: f64) {
         ui.collapsing("跳到故事线", |ui| {
-            ui.label("按上次重载的内容预览，保留当前场景和好感度，清空返回记录。");
+            ui.label("按上次重载的内容预览，保留当前场景和数值，清空返回记录。");
             let mut labels: Vec<_> = self.script.labels.iter().collect();
             labels.sort_by_key(|(_, idx)| **idx);
             let mut selected = None;
@@ -146,17 +151,10 @@ impl App {
             }
         });
         ui.collapsing("剧本速查", |ui| {
+            ui.label("数值变化、条件跳转和随机气泡请在「数值」页设置。");
             ui.monospace("role yuki 小雪 #ffccaa\nyuki[happy]: 明天见！\nmove yuki center\nmirror yuki on\ntouch yuki off");
             ui.monospace("face yuki shy     换表情\ncall memory       插入支线\nreturn            返回调用处\njump ending       跳转\nend               结束全剧\ninclude routes/weekend.txt");
         });
-        if !self.favs.is_empty() {
-            let mut ids: Vec<&String> = self.favs.keys().collect();
-            ids.sort();
-            for id in ids {
-                let (name, color) = self.script.speaker(id, self.theme.accent);
-                ui.label(RichText::new(format!("♥ {}：{}", name, self.favs[id])).color(color));
-            }
-        }
         egui::ScrollArea::vertical()
             .id_salt("script_edit")
             .max_height((ui.available_height().min(430.0) - 48.).max(200.))

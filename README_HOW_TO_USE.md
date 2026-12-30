@@ -1,5 +1,7 @@
 # RenRS 上手指南
 
+第一次写剧情可以先看 [TXT 剧本教程](docs/剧本教程.md)。想给选择加分、解锁结局或让人物冒出短句，打开「数值」页，按 [数值与气泡教程](docs/数值教程.md) 编辑 `values.ini`。游戏中按 V 查看。
+
 [返回首页](README.md) · [English guide](docs/guide.en.md) · [指令速查](docs/RULES.md)
 
 跟着《放学后的约定》改一句台词、做两个选项，再导出自己的游戏。写故事不需要懂 Rust。
@@ -25,11 +27,12 @@
 ```text
 story.txt 主线 ── include ── routes/ 支线
          ↓
-   引擎按行读剧本 ← assets/bg/ 背景、assets/chars/ 立绘、theme.toml 样式
+   引擎按行读剧本 ← values.ini 数值、分支条件和气泡
+         ↓       ← assets/bg/ 背景、assets/chars/ 立绘、theme.toml 样式
          ↓
    工作台预览 → 保存 → 导出玩家版
                          ├─ 游戏 EXE       播放剧情
-                         ├─ game.pak       剧本、图片和样式
+                         ├─ game.pak       剧本、数值、图片和样式
                          ├─ assets/music/  可自由换歌的 MP3
                          └─ 游戏说明和许可说明
 ```
@@ -37,6 +40,8 @@ story.txt 主线 ── include ── routes/ 支线
 **改动在哪儿生效？** 预览可以看到编辑框里还没保存的内容。试玩读取磁盘上已保存的文件。导出会生成独立副本，改完原项目要重新导出。
 
 ## 3. 写一个有选择的故事
+
+临时试读时，原项目的 `values.ini` 仍会生效。缺少原有标签的提醒不影响试读。如果决定保留这个新故事，请在「数值」页删掉无关的规则或换成新标签，再保存导出。
 
 先保存你想保留的改动。把「剧本」编辑框里的内容临时换成下面整段，点「重载并预览」。只想试读这段示例时，不要点保存，退出并重新启动 `creator.exe` 就能恢复上次保存的剧本。
 
@@ -67,7 +72,7 @@ label goodbye:
 
 **想让两条线共用一段剧情？** 看示例的[主线](story.txt)和[周末支线](routes/weekend.txt)。主线末尾用 `include routes/weekend.txt` 读入支线。图书馆和公园都用 `call bookmark` 插入送书签的情节，遇到 `return` 就回到各自调用处的下一行。
 
-工作台编辑框只改主线。支线用文本编辑器保存，再回到工作台点「重载并预览」。展开「跳到故事线」可以直接试读某段。想按好感度解锁结局，参考[完整示例](examples/full_example.txt)和[指令速查](docs/RULES.md)。
+工作台「剧本」页只改主线。支线用文本编辑器保存，再回到工作台点「重载并预览」。展开「跳到故事线」可以直接试读某段。试跑[完整示例](examples/full_example.txt)时，请一起复制[配套数值](examples/full_example.values.ini)。
 
 ## 4. 让角色动起来
 

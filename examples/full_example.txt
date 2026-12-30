@@ -1,5 +1,6 @@
-# 完整例子：覆盖背景、对话、剧情路线、选项、好感度
-# 跑法：把本文件复制成游戏文件夹里的 story.txt，或从引擎根目录运行看内置背景版本
+# 将本文件和 full_example.values.ini 分别复制为新项目的 story.txt 和 values.ini。
+role yuki 小雪 #e3caff
+role alice 爱丽丝 #ffccaa
 
 bg sunset
 char yuki happy left
@@ -17,15 +18,12 @@ choice:
 
 label help_yuki:
 bg classroom
-fav yuki +5
-fav alice +1
 Yuki: 谢谢！重是重了点，有你真好。
 Alice: 嘿嘿，举手之劳啦。
 jump evening
 
 label buy_tea:
 bg cafe
-fav alice +4
 Alice: 哇，请喝奶茶？那我不客气啦！
 Yuki: 难得大家一起，你买单我开心。
 jump evening
@@ -40,12 +38,10 @@ label evening:
 bg night
 char yuki sad left
 Yuki: 今天……过得怎么样？你觉得开心吗？
-if yuki >= 3 -> good_end
-narrate 好感度还差一点，走向普通结局。
+label check:
 jump normal_end
 
 label good_end:
-fav yuki +2
 bg sunset
 char yuki happy left
 Yuki: 那下次周末，也一起出来玩吧。我等你。

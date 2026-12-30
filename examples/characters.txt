@@ -18,7 +18,6 @@ label start:
         "把书签递给她":
             jump share
 label keep:
-    fav yuki +5
     yuki[happy]: 那我就好好收着。
     jump finish
 label share:

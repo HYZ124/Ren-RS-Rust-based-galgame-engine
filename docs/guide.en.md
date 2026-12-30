@@ -36,6 +36,8 @@ Preview includes unsaved script edits. Playtesting reads saved files. Export cre
 
 ## 3. Try a branching story
 
+The sample's `values.ini` stays active during preview. You may see warnings about missing labels. If you keep the new story, update or remove obsolete rules in **数值** before exporting.
+
 Save your current work first. In the sample project, replace the contents of **剧本** with this script and click **重载并预览**. To discard the experiment, exit and reopen `creator.exe` without saving.
 
 ```text
@@ -88,6 +90,27 @@ Define a display name and optional color once with `role`. Keep using the ID in 
 | [assets/music/](../assets/music/) | Songs are sorted by filename. Prefix names with 01, 02, and so on to set the order. |
 | [theme.toml](../theme.toml) | Open **样式** (Style), choose a [preset](../themes/), adjust text size and colors, then click **保存样式** (Save style). |
 
+### Custom stats and speech bubbles
+
+Open the **数值** tab to edit `values.ini` beside `story.txt`. Try this with the bundled weekend story. Save with **保存数值并预览** to restart the preview.
+
+```ini
+[yuki]
+Trust = 0
+Mood = 20, -50, 50
+at library Trust +5
+at park Mood -3
+气泡 = Hmm… | Nice breeze!
+气泡.shy = Oh…
+气泡.touch = Hey!
+```
+
+Press **V** to view stats and **B** to review changes. Choose the library to gain 5 Trust. Each visit to a label runs its rules in file order. A single integer starts a stat on a 0–100 scale. Three integers set the initial value, minimum and maximum. Use `+5`, `-3` or `=10` to add, subtract or set a value.
+
+To unlock an ending, create labels named `check` and `together` in the story and add `at check if Trust >= 5 -> together` under `[yuki]`. A successful jump skips later rules at that label. See the [complete story](../examples/full_example.txt) and [matching rules](../examples/full_example.values.ini).
+
+Keep the Chinese keyword `气泡` for random phrases. Separate phrases of up to 16 characters with `|`. Add an expression suffix for a specific face or `.touch` for hover. The export includes these settings in `game.pak`. Players can view stats, and saved games remember them.
+
 ## 5. Start your own project
 
 Run these commands from the repository root to keep the sample intact. The first creates a project from the [starter script](../templates/story.txt). Use just the second line to reopen it.
@@ -105,7 +128,7 @@ Use `MyGame/assets/` for your own images and music. Run `.\rust-galgame-engine.e
 2. Review all images and MP3s in the asset folders. Export includes supported files even if the story never uses them. Only ship files you have permission to distribute.
 3. Open your project in the editor and click **导出玩家版** (Export game). Zip the entire new folder, such as `玩家版-1`. Extract a second copy to test saving, loading, and music. Share the original ZIP so it stays free of test saves.
 
-The player has no editing tools. The unencrypted `game.pak` holds the combined script, theme, and images. MP3s stay in `assets/music/` so players can change the playlist.
+The player has no editing tools. The unencrypted `game.pak` holds the combined script, stats, theme, and images. MP3s stay in `assets/music/` so players can change the playlist.
 
 ## How the engine works
 

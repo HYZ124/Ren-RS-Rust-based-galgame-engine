@@ -12,7 +12,6 @@ choice:
 
 label route_left:
 bg park
-fav hero +2
 Hero: 左边这条路，讲 A 分支的剧情……
 jump ending
 

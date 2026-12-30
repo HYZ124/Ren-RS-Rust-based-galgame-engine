@@ -5,7 +5,7 @@ const INK: Color32 = Color32::from_rgb(39, 31, 44);
 const PAPER: Color32 = Color32::from_rgb(255, 247, 235);
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Tab { Story, Characters, Background, Style }
+pub(super) enum Tab { Story, Characters, Values, Background, Style }
 
 #[derive(Clone, Copy)]
 enum Action { History, Songs, Auto, Menu, Studio }
@@ -57,10 +57,11 @@ fn tool(ui: &mut egui::Ui, action: Action, label: &str, active: bool) -> bool {
 
 impl App {
     pub(super) fn overlay_open(&self) -> bool {
-        self.music.open || self.show_backlog || self.show_menu
+        self.show_values || self.music.open || self.show_backlog || self.show_menu
     }
 
     pub(super) fn close_overlay(&mut self) {
+        self.show_values = false;
         self.show_menu = false;
         self.confirm_restart = false;
         self.show_backlog = false;
@@ -130,6 +131,10 @@ impl App {
                     }
                     if item(ui, "取消") { self.confirm_restart = false; }
                     return;
+                }
+                if !self.values.is_empty() && item(ui, "角色数值  V") {
+                    self.close_overlay();
+                    self.show_values = true;
                 }
                 if item(ui, "存档") {
                     self.save_game();

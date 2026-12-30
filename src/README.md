@@ -2,6 +2,8 @@
 
 写剧情只需要改根目录的 `story.txt` 和 `routes/`，换图片去 `assets/`。
 
+`values.rs` 读取和校验 `values.ini`，在进入标签时结算数值或跳转，并提供工作台编辑页和玩家查看窗口。`reactions.rs` 根据在场角色、表情和鼠标位置绘制气泡与数值变化。配置随 `game.pak` 分发，当前值随存档保存。
+
 ## 一句剧本怎样变成画面
 
 以 `face yuki happy` 为例，按下面的顺序读代码就能跟到画面变化。
@@ -17,7 +19,7 @@
 | 角色 | [characters.rs](characters.rs) 管角色状态、走位、显示名、镜像和角色素材预览。 |
 | 玩家操作 | [controls.rs](controls.rs) 处理工具栏和菜单，[music.rs](music.rs) 播放歌单。存读档在 [main.rs](main.rs)。 |
 | 创作和预览 | [studio.rs](studio.rs) 组织工作台，[background.rs](background.rs) 选图和换景，[theme.rs](theme.rs) 读写样式。 |
-| 导出与加载 | [package.rs](package.rs) 将展开后的剧本、样式和图片写进 `game.pak`，单独复制 MP3。玩家程序从包里加载内容。 |
+| 导出与加载 | [package.rs](package.rs) 将展开后的剧本、数值配置、样式和图片写进 `game.pak`，单独复制 MP3。玩家程序从包里加载内容。 |
 | 回归测试 | [playback_tests.rs](playback_tests.rs) 模拟鼠标和键盘操作。各模块的测试也放在对应源码里。 |
 
 ## Windows 构建

@@ -78,6 +78,18 @@ fn exported_player_interactions_and_endings() {
     assert!(screen.app.package.as_mut().unwrap().read("assets/bg/Park.PNG").is_some());
     assert!(!screen.app.script_text.contains("F1"));
     let start = screen.app.idx;
+    assert!(!dir.join("values.ini").exists());
+    assert_eq!(screen.app.values[&("yuki".into(), "傲娇值".into())], 20);
+    screen.key(Key::V);
+    assert!(screen.app.show_values);
+    screen.key(Key::Space);
+    screen.key(Key::V);
+    assert!(!screen.app.show_values);
+    screen.click("菜单");
+    screen.click("角色数值  V");
+    assert!(screen.app.show_values && !screen.app.show_menu);
+    screen.key(Key::Escape);
+    assert_eq!(screen.app.idx, start);
     screen.key(Key::F1);
     assert!(!screen.app.show_editor);
     screen.check_sprite(pos2(208., 218.), "yuki_touch");
@@ -182,7 +194,7 @@ fn studio_tabs_and_preview() {
     assert_eq!(screen.app.portraits.expr, "shy");
     assert_eq!(screen.app.script_text, before);
     assert_eq!(screen.app.chars["yuki"].expr, "happy");
-    for (label, tab) in [("背景", Tab::Background), ("样式", Tab::Style), ("剧本", Tab::Story)] {
+    for (label, tab) in [("数值", Tab::Values), ("背景", Tab::Background), ("样式", Tab::Style), ("剧本", Tab::Story)] {
         screen.click(label);
         assert!(screen.app.tab == tab);
     }
@@ -214,6 +226,26 @@ impl Screen {
             src.into(), String::new(), script::parse_script(src).unwrap());
         app.show_editor = false;
         Self::new(app)
+    }
+}
+
+#[test]
+fn expressions_and_hover_bubbles() {
+    fn shows(frame: &FullOutput, text: &str) -> bool {
+        frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == text))
+    }
+    let mut s = Screen::from_text("char yuki happy left\nmirror yuki on\n午后");
+    s.app.script.config = values::Config::parse("[yuki]\n气泡 = 默认\n气泡.happy = 开心\n气泡.touch = 触碰".into()).unwrap();
+    for _ in 0..5 {
+        s.app.restart(s.time);
+        for _ in 0..14 { s.frame(vec![]); }
+        assert!(shows(&s.frame(vec![]), "开心"));
+        s.frame(vec![Event::PointerMoved(egui::pos2(208., 218.))]);
+        assert!(shows(&s.frame(vec![]), "触碰"));
+        assert!(!shows(&s.frame(vec![Event::PointerGone]), "触碰"));
+        s.key(Key::M);
+        for _ in 0..75 { assert!(!shows(&s.frame(vec![]), "开心")); }
+        s.key(Key::Escape);
     }
 }
 

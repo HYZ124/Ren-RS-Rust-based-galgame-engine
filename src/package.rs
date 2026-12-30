@@ -27,6 +27,8 @@ impl Package {
 pub fn export(entry: &Path, root: &Path, out: &Path, player: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let (story, expanded) = script::parse_expanded(entry, &fs::read_to_string(entry)?)?;
     if story.steps.is_empty() { return Err("剧本还是空的".into()); }
+    let issues = story.config.check(&story, &mut Default::default());
+    if !issues.is_empty() { return Err(issues.join("；").into()); }
     if !player.is_file() { return Err("请把玩家版 EXE 放在创作者程序旁边".into()); }
     fs::create_dir(out)?;
     let mut archive = ZipWriter::new(File::create(out.join("game.pak"))?);
@@ -38,6 +40,12 @@ pub fn export(entry: &Path, root: &Path, out: &Path, player: &Path) -> Result<()
             archive.write_all(line.as_bytes())?;
         }
         archive.write_all(b"\n")?;
+    }
+    if !story.config.source.is_empty() {
+        archive.start_file("values.ini", FileOptions::default())?;
+        for line in story.config.source.trim_start_matches('\u{feff}').lines() {
+            if !line.trim_start().starts_with('#') { writeln!(archive, "{line}")?; }
+        }
     }
     if root.join("theme.toml").exists() {
         archive.start_file("theme.toml", FileOptions::default())?;

@@ -34,7 +34,7 @@ label bookmark:
     Alice: 上次你说，想把春天夹在书里。我试着做了一枚。
     face yuki surprise
     Yuki: 你还记得呀……
-    fav yuki +5
+label gift:
     face yuki happy
     Yuki: 那就从今天这一页开始吧。
     return

@@ -10,6 +10,8 @@ mod playback_tests;
 mod script;
 mod studio;
 mod theme;
+mod values;
+mod reactions;
 
 use characters::CharState;
 use controls::Tab;
@@ -43,8 +45,11 @@ struct App {
     prev_background: String,
     bg_changed_at: f64,
     chars: BTreeMap<String, CharState>,
-    favs: HashMap<String, i32>,
-    fav_popup: Option<(String, i32, f64)>,
+    values: BTreeMap<values::Key, i32>,
+    changes: (f64, Vec<String>),
+    reactions: reactions::Reactions,
+    show_values: bool,
+    value_editor: Option<values::Editor>,
     backlog: Vec<(String, String)>,
     revealed: f32,
     last_time: f64,
@@ -118,7 +123,11 @@ impl App {
         let text = package.as_mut().and_then(|pak| pak.text("story.txt")).unwrap_or_default();
         let theme = package.as_mut().and_then(|pak| pak.text("theme.toml"))
             .map(|s| Theme::from_text(&s)).unwrap_or_default();
-        let script = script::parse_script(&text).ok().filter(|s| !s.steps.is_empty())
+        let config = package.as_mut().and_then(|pak| pak.text("values.ini")).unwrap_or_default();
+        let script = script::parse_script(&text).and_then(|mut s| {
+            s.config = values::Config::parse(config)?;
+            Ok(s)
+        }).ok().filter(|s| !s.steps.is_empty())
             .unwrap_or_else(|| script::parse_script("游戏资源加载失败。").unwrap());
         let mut app = Self::from_script(dir.join("story.txt"), dir.join("theme.toml"), theme, text, String::new(), script);
         app.package = package;
@@ -133,6 +142,7 @@ impl App {
             script_text,
             script_error,
             script_warnings,
+            values: script.config.initial(),
             script,
             theme,
             idx: 0,
@@ -144,8 +154,10 @@ impl App {
             prev_background: "sunset".into(),
             bg_changed_at: -10.0,
             chars: BTreeMap::new(),
-            favs: HashMap::new(),
-            fav_popup: None,
+            changes: Default::default(),
+            reactions: Default::default(),
+            show_values: false,
+            value_editor: None,
             backlog: Vec::new(),
             revealed: 0.0,
             last_time: 0.0,
@@ -257,7 +269,7 @@ impl App {
                     self.chars.remove(&id);
                     self.idx += 1;
                 }
-                Step::Label(_) => self.idx += 1,
+                Step::Label(label) => self.idx = self.run_rules(&label, now).unwrap_or(self.idx + 1),
                 Step::Jump(target) => {
                     if let Some(&p) = self.script.labels.get(&target) {
                         self.idx = p;
@@ -266,31 +278,12 @@ impl App {
                     }
                 }
                 Step::Fav { id, amount, is_set } => {
-                    let old = *self.favs.get(&id).unwrap_or(&0);
-                    let new = if is_set { amount } else { old.saturating_add(amount) }.clamp(0, 100);
-                    self.favs.insert(id.clone(), new);
-                    let delta = new - old;
-                    if delta != 0 {
-                        self.fav_popup = Some((id.clone(), delta, now));
-                        self.backlog.push((
-                            String::new(),
-                            format!("♥ {} 好感度 {:+}（现在 {}）", self.script.speaker(&id, self.theme.accent).0, delta, new),
-                        ));
-                    }
+                    self.change_value((id, values::FAV.into()), amount, is_set, now);
                     self.idx += 1;
                 }
                 Step::IfFav { id, op, value, target } => {
-                    let v = *self.favs.get(&id).unwrap_or(&0);
-                    let ok = match op.as_str() {
-                        "<" => v < value,
-                        "<=" => v <= value,
-                        ">" => v > value,
-                        ">=" => v >= value,
-                        "==" => v == value,
-                        "!=" => v != value,
-                        _ => false,
-                    };
-                    if ok {
+                    let v = *self.values.get(&(id, values::FAV.into())).unwrap_or(&0);
+                    if values::compare(v, &op, value) {
                         if let Some(&p) = self.script.labels.get(&target) {
                             self.idx = p;
                         } else {
@@ -363,8 +356,9 @@ impl App {
         self.bg_editor = Default::default();
         self.returns.clear();
         self.chars.clear();
-        self.favs.clear();
-        self.fav_popup = None;
+        self.values = self.script.config.initial();
+        self.changes = Default::default();
+        self.reactions = Default::default();
         self.backlog.clear();
         self.background = "sunset".into();
         self.prev_background = "sunset".into();
@@ -405,6 +399,9 @@ impl App {
             Ok(s) => {
                 self.script_warnings = s.lint();
                 self.script = s;
+                if !self.value_editor.as_ref().is_some_and(values::Editor::dirty) {
+                    self.value_editor = None;
+                }
                 self.script_error.clear();
                 self.textures.clear();
                 self.masks.clear();
@@ -431,10 +428,8 @@ impl App {
         for (id, c) in &self.chars {
             s.push_str(&format!("char {} {} {} {} {}\n", id, c.expr, c.pos, c.mirrored as u8, c.touch as u8));
         }
-        let mut fav_ids: Vec<&String> = self.favs.keys().collect();
-        fav_ids.sort();
-        for id in fav_ids {
-            s.push_str(&format!("fav {} {}\n", id, self.favs[id]));
+        for ((id, name), value) in &self.values {
+            s.push_str(&format!("value {id} {name} {value}\n"));
         }
         let p = self.story_path.with_file_name("save1.txt");
         match std::fs::write(&p, s) {
@@ -462,8 +457,9 @@ impl App {
         self.bg_editor = Default::default();
         self.returns.clear();
         self.chars.clear();
-        self.favs.clear();
-        self.fav_popup = None;
+        self.values = self.script.config.initial();
+        self.changes = Default::default();
+        self.reactions = Default::default();
         self.backlog.clear();
         for line in text.lines() {
             if let Some(v) = line.strip_prefix("bg_step=") {
@@ -481,12 +477,16 @@ impl App {
             } else if let Some(v) = line.strip_prefix("background=") {
                 self.background = v.trim().into();
                 self.prev_background = self.background.clone();
-            } else if let Some(rest) = line.strip_prefix("fav ") {
-                let mut it = rest.split_whitespace();
-                if let (Some(id), Some(v)) = (it.next(), it.next()) {
-                    if let Ok(n) = v.parse::<i32>() {
-                        self.favs.insert(id.to_string(), n.clamp(0, 100));
-                    }
+            } else if line.starts_with("fav ") || line.starts_with("value ") {
+                let mut it = line.split_whitespace();
+                let legacy = it.next() == Some("fav");
+                let Some(id) = it.next() else { continue };
+                let name = if legacy { values::FAV } else { it.next().unwrap_or("") };
+                let key = (id.to_owned(), name.to_owned());
+                if !self.script.config.accepts(&key) { continue; }
+                let spec = self.script.config.spec(&key);
+                if let Some(n) = it.next().and_then(|s| s.parse::<i32>().ok()) {
+                    self.values.insert(key, n.clamp(spec.min, spec.max));
                 }
             } else if let Some(rest) = line.strip_prefix("char ") {
                 let mut it = rest.split_whitespace();
@@ -577,9 +577,6 @@ impl App {
         if now - self.bg_changed_at < 0.7 {
             ctx.request_repaint();
         }
-        if self.fav_popup.as_ref().map(|(_, _, at)| now - at < 1.8).unwrap_or(false) {
-            ctx.request_repaint();
-        }
         if self.is_end() {
             self.skip = false;
             self.auto = false;
@@ -605,6 +602,11 @@ impl App {
 
         let reading = !self.overlay_open() && !self.show_editor && self.current_text().is_some();
         if !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(egui::Key::V)) && !self.values.is_empty() {
+                let open = !self.show_values;
+                self.close_overlay();
+                self.show_values = open;
+            }
             if ctx.input(|i| i.key_pressed(egui::Key::M)) { self.songs(); }
             if ctx.input(|i| i.key_pressed(egui::Key::B)) { self.history(); }
             if !self.overlay_open() && ctx.input(|i| i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter)) {
@@ -659,23 +661,7 @@ impl App {
 
                 self.draw_cast(&painter, rect, tools, now);
 
-                if let Some((fid, delta, at)) = &self.fav_popup {
-                    let age = (now - at) as f32;
-                    if age < 1.8 {
-                        let alpha = if age > 1.3 { (1.8 - age) / 0.5 } else { 1.0 };
-                        let (name, color) = self.script.speaker(fid, self.theme.accent);
-                        let txt = format!("♥ {name} {delta:+}");
-                        let cx = rect.center().x;
-                        let cy = rect.top() + 112.0 - age * 10.0;
-                        painter.text(
-                            Pos2::new(cx, cy),
-                            Align2::CENTER_CENTER,
-                            &txt,
-                            FontId::proportional(24.0),
-                            alpha_of(color, alpha),
-                        );
-                    }
-                }
+                self.draw_reactions(&painter, rect, tools, now);
 
                 if self.theme.animations && (fade < 1.0 || self.theme.show_petals) {
                     ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -808,6 +794,7 @@ impl App {
         }
 
         self.game_menu(ctx, stage_rect, now);
+        self.values_window(ctx);
         self.music.update(ctx);
         self.notice(ctx, now, stage_rect);
 
@@ -1100,6 +1087,9 @@ fn scaffold_new_game(dir: &std::path::Path) -> Result<(), String> {
         }
     }
     std::fs::write(&story, NEW_GAME_STORY).map_err(|e| e.to_string())?;
+    if !dir.join("values.ini").exists() {
+        std::fs::write(dir.join("values.ini"), include_str!("../templates/values.ini")).map_err(|e| e.to_string())?;
+    }
     Theme::default().save(&dir.join("theme.toml")).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -1190,7 +1180,9 @@ mod tests {
 
     fn game(src: &str) -> App {
         let path = PathBuf::from("story.txt");
-        let script = script::parse_project(&path, src).unwrap();
+        let script = if src == include_str!("../story.txt") {
+            script::parse_project(&path, src).unwrap()
+        } else { script::parse_script(src).unwrap() };
         let mut app = App::from_script(path, PathBuf::new(), Theme::default(), src.into(), String::new(), script);
         app.apply_until_text(0.0);
         app
@@ -1217,7 +1209,7 @@ mod tests {
             }
             assert!(app.is_end() && app.script_error.is_empty());
             assert!(app.backlog.iter().any(|(_, t)| t.starts_with(expected)));
-            assert_eq!(app.favs.get("yuki").copied().unwrap_or(0), if route == "classroom" { 0 } else { 5 });
+            assert_eq!(app.values.get(&("yuki".into(), values::FAV.into())).copied().unwrap_or(0), if route == "classroom" { 0 } else { 5 });
         }
     }
 

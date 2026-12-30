@@ -85,6 +85,7 @@ impl App {
         let animated = self.theme.animations;
         let mut layers = Vec::with_capacity(char_list.len());
         let mut remaining = pointer;
+        self.reactions.hovered = None;
         // 从最上层检测轮廓。前景即使禁用触碰，也会挡住后面的角色。
         for (id, c) in char_list.iter().rev() {
             let speaking = speaker_lower.as_ref().is_none_or(|s| s == &id.to_lowercase());
@@ -102,6 +103,7 @@ impl App {
                 if enter > 0. && hit {
                     remaining = None;
                     if c.touch {
+                        self.reactions.hovered = Some(id.clone());
                         image = self.touch_texture(ctx, id, &c.expr).unwrap_or(image);
                     }
                 }

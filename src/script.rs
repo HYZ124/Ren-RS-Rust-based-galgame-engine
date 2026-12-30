@@ -28,6 +28,7 @@ pub struct Role {
 }
 
 pub struct Script {
+    pub config: crate::values::Config,
     pub roles: HashMap<String, Role>,
     pub steps: Vec<Step>,
     pub labels: HashMap<String, usize>,
@@ -76,7 +77,9 @@ impl Script {
         let mut out: Vec<(usize, String)> = Vec::new();
         let line_of = |i: usize| self.step_lines.get(i).copied().unwrap_or(i + 1);
 
-        let mut targeted = HashSet::new();
+        let mut configured = HashSet::new();
+        let mut warnings = self.config.check(self, &mut configured);
+        let mut targeted: HashSet<_> = configured.iter().map(String::as_str).collect();
         let mut speakers = HashSet::new();
         let mut first_show = HashMap::new();
         for (i, step) in self.steps.iter().enumerate() {
@@ -163,7 +166,8 @@ impl Script {
             }
         }
         out.sort_by_key(|(ln, _)| *ln);
-        out.into_iter().map(|(ln, m)| format!("{}：{}", self.location(ln), m)).collect()
+        warnings.extend(out.into_iter().map(|(ln, m)| format!("{}：{}", self.location(ln), m)));
+        warnings
     }
 }
 
@@ -208,6 +212,7 @@ pub fn parse_expanded(path: &std::path::Path, text: &str) -> Result<(Script, Str
         e
     })?;
     script.sources = sources;
+    script.config = crate::values::Config::parse(crate::values::read(path)?)?;
     Ok((script, expanded))
 }
 
@@ -435,7 +440,7 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         }
     }
 
-    Ok(Script { roles, steps, labels, step_lines, sources: Vec::new() })
+    Ok(Script { config: Default::default(), roles, steps, labels, step_lines, sources: Vec::new() })
 }
 
 fn split_say(line: &str) -> Option<(String, String)> {
