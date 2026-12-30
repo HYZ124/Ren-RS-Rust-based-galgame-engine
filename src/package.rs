@@ -30,8 +30,12 @@ pub fn export(entry: &Path, root: &Path, out: &Path, player: &Path) -> Result<()
     let issues = story.config.check(&story, &mut Default::default());
     if !issues.is_empty() { return Err(issues.join("；").into()); }
     if !player.is_file() { return Err("请把玩家版 EXE 放在创作者程序旁边".into()); }
+    let home = crate::home::Home::load(&root.join("theme.toml"));
+    let settings = home.checked_text(&story)?;
     fs::create_dir(out)?;
     let mut archive = ZipWriter::new(File::create(out.join("game.pak"))?);
+    archive.start_file("home.ini", FileOptions::default())?;
+    archive.write_all(settings.as_bytes())?;
     archive.start_file("story.txt", FileOptions::default())?;
     // 作者备注只保留在工程里，留空行以保留原来的行号和段落。
     for line in expanded.lines() {

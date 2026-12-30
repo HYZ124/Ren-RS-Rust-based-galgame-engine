@@ -1,0 +1,16 @@
+role yuki 小雪 #e3caff
+role alice 爱丽丝 #ffccaa
+bg library
+char yuki normal left
+char alice happy right
+mirror alice on
+书架后突然传来一声响。
+shake yuki panic
+yuki[surprise]: 谁、谁在那里？
+alice[happy]: 是我呀！你藏在书里的信，我看到了哦。
+move yuki center
+shake yuki shy
+yuki[shy]: 你……你怎么就拆开了呀。
+shake alice 脸红
+alice[shy]: 因为收信人写的是我呀。
+end

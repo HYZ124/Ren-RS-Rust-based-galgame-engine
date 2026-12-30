@@ -12,6 +12,7 @@ mod studio;
 mod theme;
 mod values;
 mod reactions;
+mod home;
 
 use characters::CharState;
 use controls::Tab;
@@ -30,6 +31,8 @@ const TITLE: &str = if CREATOR { "创作者工作台" } else { "放学后的约�
 const DEMO_SCRIPT: &str = "bg sunset\n这是一个后备示例：把 story.txt 放在程序同目录即可。\n";
 
 struct App {
+    home: home::Home,
+    on_home: bool,
     script_text: String,
     saved_entry: Option<String>,
     script_error: String,
@@ -112,6 +115,9 @@ impl App {
         };
         let mut app = Self::from_script(story_path, theme_path, theme, script_text, script_error, script);
         app.saved_entry = saved_entry;
+        app.home = home::Home::load(&app.theme_path);
+        app.script_warnings = app.home.lint(&app.script);
+        app.on_home = !CREATOR;
         if !CREATOR && !app.script_error.is_empty() {
             app.script = script::parse_script("故事加载失败，请检查游戏文件是否完整。").unwrap();
         }
@@ -130,6 +136,8 @@ impl App {
         }).ok().filter(|s| !s.steps.is_empty())
             .unwrap_or_else(|| script::parse_script("游戏资源加载失败。").unwrap());
         let mut app = Self::from_script(dir.join("story.txt"), dir.join("theme.toml"), theme, text, String::new(), script);
+        app.home = home::Home::from_text(package.as_mut().and_then(|p| p.text("home.ini")).unwrap_or_default());
+        app.on_home = true;
         app.package = package;
         app
     }
@@ -138,6 +146,8 @@ impl App {
                    script_text: String, script_error: String, script: script::Script) -> Self {
         let script_warnings = script.lint();
         App {
+            home: Default::default(),
+            on_home: false,
             saved_entry: Some(script_text.clone()),
             script_text,
             script_error,
@@ -235,6 +245,13 @@ impl App {
                 Step::Move(id, pos) => {
                     let animated = self.theme.animations;
                     if let Some(c) = self.actor_mut(&id) { c.move_to(pos, now, animated); }
+                    self.idx += 1;
+                }
+                Step::Shake(id, effect) => {
+                    let enabled = self.theme.animations && !self.skip;
+                    if let Some(c) = self.actor_mut(&id) {
+                        c.shake = effect.filter(|_| enabled).map(|kind| (kind, now));
+                    }
                     self.idx += 1;
                 }
                 Step::Mirror(id, on) => {
@@ -348,10 +365,14 @@ impl App {
     }
 
     fn restart(&mut self, now: f64) {
+        self.start_at(0, now);
+    }
+
+    fn start_at(&mut self, index: usize, now: f64) {
         self.auto = false;
         self.skip = false;
         self.auto_timer = 0.0;
-        self.idx = 0;
+        self.idx = index;
         self.entered_idx = None;
         self.bg_editor = Default::default();
         self.returns.clear();
@@ -397,7 +418,7 @@ impl App {
         }
         match script::parse_project(&self.story_path, &self.script_text) {
             Ok(s) => {
-                self.script_warnings = s.lint();
+                self.script_warnings = self.home.lint(&s);
                 self.script = s;
                 if !self.value_editor.as_ref().is_some_and(values::Editor::dirty) {
                     self.value_editor = None;
@@ -565,6 +586,11 @@ impl App {
         let dt = ((now - self.last_time).clamp(0.0, 0.1)) as f32;
         self.last_time = now;
 
+        if self.on_home {
+            self.home_screen(ctx, now);
+            return;
+        }
+
         self.apply_until_text(now);
 
         let speed = self.theme.typewriter_speed;
@@ -624,6 +650,12 @@ impl App {
         self.studio(ctx, now);
         if !self.show_editor || self.tab != Tab::Background { self.bg_editor.close(); }
         let stage_rect = ctx.available_rect();
+        if self.show_editor && self.tab == Tab::Home {
+            self.close_overlay();
+            self.home_screen(ctx, now);
+            self.notice(ctx, now, stage_rect);
+            return;
+        }
         let tools = self.controls(ctx, stage_rect);
         if reading && !self.overlay_open() && !self.show_editor
             && ctx.input(|i| i.pointer.primary_clicked() && i.pointer.interact_pos()
@@ -1087,6 +1119,9 @@ fn scaffold_new_game(dir: &std::path::Path) -> Result<(), String> {
         }
     }
     std::fs::write(&story, NEW_GAME_STORY).map_err(|e| e.to_string())?;
+    if !dir.join("home.ini").exists() {
+        std::fs::write(dir.join("home.ini"), include_str!("../templates/home.ini")).map_err(|e| e.to_string())?;
+    }
     if !dir.join("values.ini").exists() {
         std::fs::write(dir.join("values.ini"), include_str!("../templates/values.ini")).map_err(|e| e.to_string())?;
     }
@@ -1135,7 +1170,7 @@ fn main() -> eframe::Result<()> {
             Ok(text) => match script::parse_project(std::path::Path::new(&path), &text) {
                 Ok(s) => {
                     println!("OK: {} 步，{} 个 label：{:?}", s.steps.len(), s.labels.len(), s.labels.keys().collect::<Vec<_>>());
-                    let warns = s.lint();
+                    let warns = home::Home::load(std::path::Path::new(&path)).lint(&s);
                     if warns.is_empty() {
                         println!("条规检查通过：没有提醒（命名/死代码/哑巴角色都正常）");
                     } else {
@@ -1169,7 +1204,12 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             configure_style(&cc.egui_ctx);
-            Ok(Box::new(App::new(cc)))
+            let app = App::new(cc);
+            if !CREATOR {
+                let title = app.home.window_title();
+                cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
+            }
+            Ok(Box::new(app))
         }),
     )
 }
@@ -1321,7 +1361,8 @@ mod tests {
     #[test]
     fn invalid_stage_directions_report_the_line() {
         for line in ["role yuki", "role yuki 小雪 #123", "mirror yuki yes",
-                     "move yuki up", "touch yuki", "yuki[]: hi", "role Yuki 雪"] {
+                     "move yuki up", "touch yuki", "yuki[]: hi", "role Yuki 雪",
+                     "shake yuki", "shake yuki fast", "shake yuki shy extra"] {
             let err = script::parse_script(&format!("role yuki 小雪\n{line}")).err().unwrap();
             assert!(err.starts_with("第2行"), "{err}");
         }

@@ -64,6 +64,41 @@ impl Screen {
 }
 
 #[test]
+fn home_buttons_survive_export_and_skip_unrelated_opening_steps() {
+    let dir = PathBuf::from(format!("target/test-home-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let entry = dir.join("story.txt");
+    let out = dir.join("game");
+    let config = dir.join("home.ini");
+    let src = "fav yuki +5\n主线\nend\nlabel bonus:\n番外故事\nend";
+    std::fs::write(&entry, src).unwrap();
+    let player = std::path::Path::new("Cargo.toml");
+    for bad in ["button = 开始 -> bonus", "button = 番外 -> missing", "button = 漏写箭头"] {
+        std::fs::write(&config, bad).unwrap();
+        assert!(package::export(&entry, &dir, &out, player).is_err());
+        assert!(!out.exists());
+    }
+    std::fs::write(&config, "title = 星夜\nbackground = night\nbutton = 番外 -> bonus").unwrap();
+    let script = script::parse_project(&entry, src).unwrap();
+    assert!(home::Home::load(&entry).lint(&script).is_empty());
+    package::export(&entry, &dir, &out, player).unwrap();
+    std::fs::write(out.join("home.ini"), "title = 替换").unwrap();
+    for extra in [true, false] {
+        let mut s = Screen::new(App::from_package(&out));
+        assert!(s.app.values.is_empty() && s.app.backlog.is_empty());
+        let frame = s.frame(vec![]);
+        assert!(frame.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == "星夜")));
+        if extra { s.click("番外"); } else { s.key(Key::Enter); }
+        assert!(!s.app.on_home);
+        assert_eq!(s.app.current_text().unwrap().1, if extra { "番外故事" } else { "主线" });
+        assert_eq!(s.app.values.is_empty(), extra);
+        assert!(!out.join("save1.txt").exists());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 #[cfg(not(feature = "creator"))]
 fn exported_player_interactions_and_endings() {
     use egui::pos2;
@@ -75,6 +110,13 @@ fn exported_player_interactions_and_endings() {
     assert!(!dir.join("story.txt").exists() && !dir.join("creator.exe").exists());
     assert!(dir.join("assets/music/01-窗边的晚霞.mp3").is_file());
     let mut screen = Screen::new(App::from_package(&dir));
+    assert!(screen.app.on_home && screen.app.backlog.is_empty() && screen.app.chars.is_empty());
+    for key in [Key::Escape, Key::M, Key::V, Key::F1, Key::Space] {
+        screen.key(key);
+        assert!(screen.app.on_home && !screen.app.overlay_open() && !screen.app.show_editor);
+    }
+    screen.click("开始");
+    assert!(!screen.app.on_home && screen.app.backlog.len() == 1);
     assert!(screen.app.package.as_mut().unwrap().read("assets/bg/Park.PNG").is_some());
     assert!(!screen.app.script_text.contains("F1"));
     let start = screen.app.idx;
@@ -194,7 +236,7 @@ fn studio_tabs_and_preview() {
     assert_eq!(screen.app.portraits.expr, "shy");
     assert_eq!(screen.app.script_text, before);
     assert_eq!(screen.app.chars["yuki"].expr, "happy");
-    for (label, tab) in [("数值", Tab::Values), ("背景", Tab::Background), ("样式", Tab::Style), ("剧本", Tab::Story)] {
+    for (label, tab) in [("主页", Tab::Home), ("数值", Tab::Values), ("背景", Tab::Background), ("样式", Tab::Style), ("剧本", Tab::Story)] {
         screen.click(label);
         assert!(screen.app.tab == tab);
     }
@@ -202,6 +244,12 @@ fn studio_tabs_and_preview() {
     assert!(!screen.app.show_editor);
     screen.click("创作");
     assert!(screen.app.show_editor);
+    screen.click("主页");
+    screen.click("开始");
+    assert!(!screen.app.show_editor);
+    assert_eq!(screen.app.backlog.len(), 1);
+    screen.key(Key::F1);
+    assert!(screen.app.show_editor && screen.app.tab == Tab::Story);
 }
 
 // 验证绘制结果的贴图、方向和位置，避免只检查角色状态而漏掉显示错误。
@@ -247,6 +295,112 @@ fn expressions_and_hover_bubbles() {
         for _ in 0..75 { assert!(!shows(&s.frame(vec![]), "开心")); }
         s.key(Key::Escape);
     }
+}
+
+#[test]
+fn touching_another_actor_does_not_inherit_the_first_cooldown() {
+    let mut s = Screen::from_text(include_str!("../examples/shake.txt"));
+    s.app.script.config = values::Config::parse(include_str!("../examples/shake.values.ini").into()).unwrap();
+    s.app.chars.get_mut("yuki").unwrap().move_to("center".into(), s.time, false);
+    for (x, text) in [(400., "欸？"), (592., "是我呀！")] {
+        s.frame(vec![Event::PointerMoved(egui::pos2(x, 218.))]);
+        let frame = s.frame(vec![]);
+        let bubble = frame.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t.pos.x + t.galley.size().x * 0.5),
+            _ => None,
+        }).unwrap();
+        assert_eq!(bubble > x, x > 400.);
+    }
+}
+
+#[test]
+fn bubble_follows_crossing_without_switching_sides() {
+    for (from, to) in [("left","right"), ("right","left")] {
+        for mode in ["panic","shy"] {
+            for mirror in ["on","off"] {
+                let mut s = Screen::from_text(&format!("char alice shy {from}\nmirror alice {mirror}\n出发\nmove alice {to}\nshake alice {mode}\n到了"));
+                s.app.script.config = values::Config::parse("[alice]\n气泡.touch = 等一下".into()).unwrap();
+                for size in [Vec2::new(800.,500.), Vec2::new(1280.,760.), Vec2::new(1920.,1080.)] {
+                    s.size = size;
+                    s.app.restart(s.time);
+                    for _ in 0..5 { s.frame(vec![Event::PointerGone]); }
+                    let start_x = size.x * s.app.chars["alice"].position(s.time, true);
+                    for _ in 0..3 {
+                        s.frame(vec![Event::PointerMoved(egui::pos2(start_x, size.y * 0.42))]);
+                    }
+                    let start = s.time;
+                    s.app.revealed = 999.;
+                    s.app.advance(start);
+                    for i in 1..=42 {
+                        let now = start + i as f64 / 60.;
+                        s.time = now - 0.1;
+                        let x = size.x * s.app.chars["alice"].position(now, true);
+                        let frame = s.frame(vec![Event::PointerMoved(egui::pos2(x, size.y * 0.42))]);
+                        let body = s.portrait(&frame, "alice_touch", mirror == "on");
+                        let bubble = frame.shapes.iter().find_map(|s| match &s.shape {
+                            egui::Shape::Text(t) if t.galley.text() == "等一下" => Some(t.pos + t.galley.size() * 0.5),
+                            _ => None,
+                        }).expect("触碰气泡在走位中消失");
+                        let dx = bubble.x - body.center().x;
+                        assert_eq!(dx > 0., from == "left", "第 {i} 帧气泡换边，偏移 {dx}");
+                        assert!((dx.abs() - body.height() * 0.27).abs() < 2.);
+                    }
+                    let frame = s.frame(vec![Event::PointerGone]);
+                    s.portrait(&frame, "alice_shy", mirror == "on");
+                    assert!(!frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "等一下")));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shake_tracks_the_mirrored_sprite_and_settles() {
+    for mode in ["panic", "惊恐", "shy", "脸红"] {
+        let mut s = Screen::from_text(&format!("char alice normal left\nchar yuki happy right\nmirror alice on\n开始\nmove alice center\nshake alice {mode}\nalice[shy]: 你好"));
+        let initial = s.frame(vec![]);
+        let other = s.portrait(&initial, "yuki_happy", false);
+        s.app.revealed = 999.;
+        let start = s.time;
+        s.app.advance(start);
+        let mut max_shift = 0f32;
+        for i in 1..=48 {
+            s.time = start + i as f64 / 60. - 0.1;
+            let now = s.time + 0.1;
+            let actor = &s.app.chars["alice"];
+            let offset = actor.shake_offset(now, true).unwrap_or_default();
+            max_shift = max_shift.max(offset.x.abs());
+            let x = 800. * actor.position(now, true);
+            let hover = i % 2 == 0;
+            let event = if hover { Event::PointerMoved(egui::pos2(x + offset.x, 218. + offset.y)) } else { Event::PointerGone };
+            let frame = s.frame(vec![event]);
+            let bounds = s.portrait(&frame, if hover { "alice_touch" } else { "alice_shy" }, true);
+            assert!((bounds.center().x - x - offset.x).abs() < 0.01);
+            assert_eq!(other, s.portrait(&frame, "yuki_happy", false));
+            if i > 40 { assert!((bounds.center().x - 400.).abs() < 0.01); }
+        }
+        if matches!(mode, "panic" | "惊恐") { assert!(max_shift > 8.); }
+        else { assert!((2.0..=3.5).contains(&max_shift)); }
+    }
+}
+
+#[test]
+fn shake_can_be_disabled_or_stopped() {
+    let mut s = Screen::from_text("char yuki normal left\nshake yuki panic\n你好\nshake yuki off\n再见");
+    s.app.restart(s.time);
+    assert!(s.app.chars["yuki"].shake_offset(s.time + 0.02, true).is_some());
+    s.app.revealed = 999.;
+    s.app.advance(s.time + 0.03);
+    assert!(s.app.chars["yuki"].shake.is_none());
+    s.app.theme.animations = false;
+    s.app.restart(s.time);
+    assert!(s.app.chars["yuki"].shake.is_none());
+    let mut demo = Screen::from_text(include_str!("../examples/shake.txt"));
+    for _ in 0..5 {
+        demo.app.revealed = 999.;
+        demo.app.advance(demo.time);
+    }
+    assert!(demo.app.is_end() && demo.app.script_error.is_empty());
 }
 
 #[test]
@@ -314,6 +468,18 @@ fn studio_mirror_and_restore() {
     s.click("角色");
     s.click("alice");
     s.click("shy");
+    for label in ["惊恐", "脸红"] {
+        let frame = s.frame(vec![]);
+        let base = s.portrait(&frame, "alice_shy", false);
+        assert!(frame.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(t)
+            if t.galley.text() == label && shape.clip_rect.contains(t.pos + t.galley.size()))), "{label} 超出面板");
+        s.click(label);
+        let moving = s.frame(vec![]);
+        assert_ne!(base, s.portrait(&moving, "alice_shy", false));
+        for _ in 0..7 { s.frame(vec![]); }
+        let after = s.frame(vec![]);
+        assert_eq!(base, s.portrait(&after, "alice_shy", false));
+    }
     for i in 0..10 {
         s.click("镜像");
         let mirror = i % 2 == 0;

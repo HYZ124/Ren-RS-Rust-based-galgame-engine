@@ -8,7 +8,7 @@ pub(super) struct Reactions {
     previous_hover: Option<String>,
     active: Option<Bubble>,
     next: f64,
-    cooldown: f64,
+    cooldown: HashMap<String, f64>,
     previous_text: String,
 }
 
@@ -18,6 +18,7 @@ struct Bubble {
     at: f64,
     expression: String,
     touch: bool,
+    side: f32,
 }
 
 fn random(n: usize) -> usize {
@@ -25,19 +26,19 @@ fn random(n: usize) -> usize {
 }
 
 impl Reactions {
-    fn update(&mut self, now: f64, chars: &BTreeMap<String, CharState>, cfg: &values::Config) {
+    fn update(&mut self, now: f64, chars: &BTreeMap<String, CharState>, cfg: &values::Config, animated: bool) {
         let entered = self.hovered != self.previous_hover;
         self.previous_hover.clone_from(&self.hovered);
         if self.next == 0. { self.next = now + 0.9; }
         if self.active.as_ref().is_some_and(|b| now - b.at >= 1.8
             || (b.touch && self.hovered.as_ref() != Some(&b.id))
-            || chars.get(&b.id).is_none_or(|c| c.expr != b.expression)) {
+            || chars.get(&b.id).is_none_or(|c| !b.touch && c.expr != b.expression)) {
             self.active = None;
         }
-        let touch = self.hovered.as_ref().filter(|_| entered && now >= self.cooldown)
+        let touch = self.hovered.as_ref().filter(|id| entered && self.cooldown.get(*id).is_none_or(|&until| now >= until))
             .and_then(|id| cfg.bubbles.get(&(id.clone(), "touch".into())).map(|words| (id, words)));
         let (id, words) = if let Some(pair) = touch {
-            self.cooldown = now + 1.8;
+            self.cooldown.insert(pair.0.clone(), now + 1.8);
             pair
         } else {
             if now < self.next { return; }
@@ -52,7 +53,19 @@ impl Reactions {
         let mut i = random(words.len());
         if words[i] == self.previous_text { i = (i + 1) % words.len(); }
         self.previous_text.clone_from(&words[i]);
-        self.active = Some(Bubble { id: id.clone(), text: words[i].clone(), at: now,
+        // 同一条气泡保持朝向，避免人物越过中线时跳到另一侧。
+        let x = chars[id].position(now, animated);
+        let destination = chars[id].position(now, false);
+        let neighbor = chars.iter().filter(|(other, _)| *other != id)
+            .map(|(_, c)| c.position(now, false) - destination)
+            .filter(|gap| gap.abs() < 0.36 && *gap != 0.)
+            .min_by(|a, b| a.abs().total_cmp(&b.abs()));
+        let side = match neighbor {
+            Some(gap) => -gap.signum(),
+            None if x <= 0.5 => 1.,
+            None => -1.,
+        };
+        self.active = Some(Bubble { id: id.clone(), text: words[i].clone(), at: now, side,
             expression: chars[id].expr.clone(), touch: touch.is_some() });
         self.next = now + 4. + random(3000) as f64 / 1000.;
     }
@@ -89,8 +102,8 @@ impl App {
             self.reactions = Default::default();
             return;
         }
-        self.reactions.update(now, &self.chars, &self.script.config);
-        let Some(Bubble { id, text, at, .. }) = &self.reactions.active else {
+        self.reactions.update(now, &self.chars, &self.script.config, self.theme.animations);
+        let Some(Bubble { id, text, at, side, .. }) = &self.reactions.active else {
             ctx.request_repaint_after(Duration::from_secs_f64((self.reactions.next-now).max(0.01)));
             return;
         };
@@ -105,10 +118,11 @@ impl App {
         let size = galley.size() + Vec2::new(26.,14.);
         let x = rect.left() + rect.width() * c.position(now, animated);
         let height = ((rect.height()+14.) * 0.83).min(rect.width()*0.80);
-        let head = rect.bottom()+14.-height;
-        let side = if x <= rect.center().x { 1. } else { -1. };
+        let offset = c.shake_offset(now, animated).unwrap_or_default();
+        let head = rect.bottom()+14.-height + offset.y;
+        let side = *side;
         if rect.width() < size.x + 16. { return; }
-        let cx = (x + side * height * 0.27).clamp(rect.left()+size.x/2.+8., rect.right()-size.x/2.-8.);
+        let cx = (x + offset.x + side * height * 0.27).clamp(rect.left()+size.x/2.+8., rect.right()-size.x/2.-8.);
         let top = if cx + size.x/2. > tools.left() { tools.bottom()+6. } else { rect.top()+10. };
         let y = (head + height * 0.12 + rise).max(top+size.y/2.);
         let card = Rect::from_center_size(Pos2::new(cx, y), size);

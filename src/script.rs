@@ -1,11 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shake { Panic, Shy }
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Background(String),
     ShowChar { id: String, expr: String, pos: String },
     HideChar(String),
     Move(String, String),
+    Shake(String, Option<Shake>),
     Mirror(String, bool),
     Touch(String, bool),
     Say { speaker: String, text: String },
@@ -74,11 +78,16 @@ impl Script {
     }
 
     pub fn lint(&self) -> Vec<String> {
+        self.lint_with_entries(std::iter::empty())
+    }
+
+    pub fn lint_with_entries<'a>(&'a self, entries: impl Iterator<Item = &'a str>) -> Vec<String> {
         let mut out: Vec<(usize, String)> = Vec::new();
         let line_of = |i: usize| self.step_lines.get(i).copied().unwrap_or(i + 1);
 
         let mut configured = HashSet::new();
         let mut warnings = self.config.check(self, &mut configured);
+        configured.extend(entries.map(str::to_owned));
         let mut targeted: HashSet<_> = configured.iter().map(String::as_str).collect();
         let mut speakers = HashSet::new();
         let mut first_show = HashMap::new();
@@ -112,7 +121,8 @@ impl Script {
                     }
                 }
                 Step::Call(_) | Step::Background(_) => {}
-                Step::Face { id, .. } | Step::Move(id, _) | Step::Mirror(id, _) | Step::Touch(id, _) => {
+                Step::Face { id, .. } | Step::Move(id, _) | Step::Shake(id, _)
+                | Step::Mirror(id, _) | Step::Touch(id, _) => {
                     if !first_show.contains_key(&id.to_lowercase()) {
                         out.push((ln, format!("角色 {id} 没有上场，先写 char {id} normal center")));
                     }
@@ -325,14 +335,21 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
                     return Err(format!("第{lineno}行：重复定义角色 {id}"));
                 }
             }
-            "move" | "mirror" | "touch" => {
+            "move" | "mirror" | "touch" | "shake" => {
                 let mut args = rest.split_whitespace();
-                let hint = if cmd == "move" { "left / center / right" } else { "on / off" };
+                let hint = match cmd {
+                    "move" => "left / center / right",
+                    "shake" => "panic / shy / off",
+                    _ => "on / off",
+                };
                 let bad = || format!("第{lineno}行：用法 {cmd} 角色id {hint}");
                 let id = args.next().ok_or_else(bad)?.into();
                 let value = args.next().ok_or_else(bad)?;
                 if args.next().is_some() { return Err(bad()); }
                 let step = match (cmd, value) {
+                    ("shake", "panic" | "惊恐") => Step::Shake(id, Some(Shake::Panic)),
+                    ("shake", "shy" | "脸红") => Step::Shake(id, Some(Shake::Shy)),
+                    ("shake", "off") => Step::Shake(id, None),
                     ("move", "left" | "center" | "right" | "左" | "中" | "右") => Step::Move(id, value.into()),
                     ("mirror", "on" | "off") => Step::Mirror(id, value == "on"),
                     ("touch", "on" | "off") => Step::Touch(id, value == "on"),

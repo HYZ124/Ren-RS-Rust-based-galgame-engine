@@ -18,7 +18,9 @@ impl App {
                     });
                 });
                 ui.horizontal(|ui| {
-                    for (tab, text) in [(Tab::Story, "剧本"), (Tab::Characters, "角色"), (Tab::Values, "数值"),
+                    ui.spacing_mut().item_spacing.x = 4.;
+                    ui.spacing_mut().button_padding.x = 6.;
+                    for (tab, text) in [(Tab::Home, "主页"), (Tab::Story, "剧本"), (Tab::Characters, "角色"), (Tab::Values, "数值"),
                                         (Tab::Background, "背景"), (Tab::Style, "样式")] {
                         ui.selectable_value(&mut self.tab, tab, RichText::new(text).size(16.));
                     }
@@ -26,6 +28,7 @@ impl App {
                 ui.separator();
                 egui::ScrollArea::vertical().id_salt(self.tab as usize).show(ui, |ui| {
                     match self.tab {
+                        Tab::Home => self.home_tab(ui),
                         Tab::Values => self.values_tab(ui, now),
                         Tab::Story => self.story_tab(ui, now),
                         Tab::Characters => self.character_panel(ui),
@@ -37,6 +40,10 @@ impl App {
     }
 
     fn export_game(&mut self) {
+        if self.home.dirty() {
+            self.status = "请先保存主页。".into();
+            return;
+        }
         if self.value_editor.as_ref().is_some_and(values::Editor::dirty) {
             self.status = "请先保存数值配置。".into();
             return;
@@ -151,6 +158,7 @@ impl App {
             }
         });
         ui.collapsing("剧本速查", |ui| {
+            ui.monospace("shake yuki panic  惊恐急抖\nshake yuki shy    脸红轻颤");
             ui.label("数值变化、条件跳转和随机气泡请在「数值」页设置。");
             ui.monospace("role yuki 小雪 #ffccaa\nyuki[happy]: 明天见！\nmove yuki center\nmirror yuki on\ntouch yuki off");
             ui.monospace("face yuki shy     换表情\ncall memory       插入支线\nreturn            返回调用处\njump ending       跳转\nend               结束全剧\ninclude routes/weekend.txt");

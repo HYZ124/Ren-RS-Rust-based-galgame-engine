@@ -16,6 +16,9 @@
     face <id> <表情>           原地换表情
     yuki[happy]: 明天见！      换表情并说话
     move yuki center          移到中央，关闭动画时直接到位
+    shake yuki panic          惊恐急抖，也可写 shake yuki 惊恐
+    shake yuki shy            脸红轻颤，也可写 shake yuki 脸红
+    shake yuki off            提前停下，默认一次播完自动停
     mirror yuki on            水平翻转立绘，off 恢复
     touch yuki off            暂停触碰反应，on 恢复
     menu:                     缩进写 "选项":，下一行再缩进写 jump 标签

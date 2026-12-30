@@ -24,7 +24,7 @@ pub(super) fn candidates(name: &str) -> Vec<String> {
 pub(super) struct Editor {
     pub step: Option<usize>,
     pub preview: Option<String>,
-    files: Option<Vec<String>>,
+    pub(super) files: Option<Vec<String>>,
     message: String,
 }
 
@@ -33,7 +33,7 @@ impl App {
         self.theme_path.parent().unwrap_or(Path::new(".")).join("assets/bg")
     }
 
-    fn refresh_backgrounds(&mut self) {
+    pub(super) fn refresh_backgrounds(&mut self) {
         self.textures.retain(|key, _| !key.starts_with("assets/bg/"));
         self.bg_editor.preview = None;
         self.bg_editor.message.clear();

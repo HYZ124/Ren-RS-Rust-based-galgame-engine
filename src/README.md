@@ -16,6 +16,7 @@
 
 | 功能 | 源码 |
 | --- | --- |
+| 主页 | [home.rs](home.rs) 负责主页预览、按钮校验和 home.ini 存读。点击入口后才开始玩家剧情。 |
 | 角色 | [characters.rs](characters.rs) 管角色状态、走位、显示名、镜像和角色素材预览。 |
 | 玩家操作 | [controls.rs](controls.rs) 处理工具栏和菜单，[music.rs](music.rs) 播放歌单。存读档在 [main.rs](main.rs)。 |
 | 创作和预览 | [studio.rs](studio.rs) 组织工作台，[background.rs](background.rs) 选图和换景，[theme.rs](theme.rs) 读写样式。 |

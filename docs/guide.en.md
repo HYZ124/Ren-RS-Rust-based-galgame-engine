@@ -10,6 +10,7 @@ If you have a game ZIP, extract it to a folder you can write to. Open `放学后
 
 | Action | Key or button |
 | --- | --- |
+| Start the story | Click **开始** or press Enter on the title screen. To resume, start first, then open the menu and load your save. |
 | Show the full line, then advance | Click, Space, or Enter. Click a choice or press 1–9 to select it in order. |
 | Read earlier dialogue | B or **回顾** |
 | Play music | M or **歌单**. Click a song to play it. |
@@ -35,6 +36,14 @@ Keep both executables together. Open `creator.exe` to edit. The editor uses `rus
 Preview includes unsaved script edits. Playtesting reads saved files. Export creates an independent copy, so export again after making changes.
 
 ## 3. Try a branching story
+
+### Set up the title screen
+
+Open **主页** in the editor. Enter a title, choose a background from `assets/bg/`, and click **保存主页**. Leave the title blank if the artwork already includes it. Click **开始** to preview and press F1 to return.
+
+The only default button is **开始** (Start). For an optional bonus scene, add `label bonus:` after the main story's `end`, write the scene, then save and reload the script. In **主页**, click **添加按钮**, enter a caption, select `bonus`, and save. This opens a fresh scene at that label. The editor saves these settings in `home.ini` and includes them in `game.pak`.
+
+### Write a choice
 
 The sample's `values.ini` stays active during preview. You may see warnings about missing labels. If you keep the new story, update or remove obsolete rules in **数值** before exporting.
 
@@ -68,6 +77,8 @@ Keep the indentation under `menu:`. A `label` names a scene, `jump` goes to it, 
 The sample [main script](../story.txt) uses `include routes/weekend.txt` to load [separate routes](../routes/weekend.txt). The library and park routes both use `call bookmark` to play a shared scene. A `return` resumes the calling route on the next line. Edit route files in a UTF-8 text editor, save them, then click **重载并预览**. Use **跳到故事线** (Jump to route) to preview a specific label.
 
 ## 4. Find the right file
+
+For a startled jump, put `shake yuki panic` on its own line before dialogue. Use `shake yuki shy` for a gentle tremble. Both settle automatically. Use `shake yuki off` to stop early. The **角色** tab lets you preview and copy either command with **惊恐** or **脸红**. Pair the motion with `yuki[shy]: Hello…` and a blushing portrait for the facial expression. See the [playable example](../examples/shake.txt).
 
 Open **角色** (Characters) to preview PNGs. Choose a character and expression, then hover over the portrait to test the reaction. Select a position and optionally **镜像** (Mirror). Click **复制上场** (Copy entrance), **复制走位** (Copy movement), or **复制台词** (Copy dialogue starter), then paste into **剧本**. Add your own text after the dialogue starter.
 

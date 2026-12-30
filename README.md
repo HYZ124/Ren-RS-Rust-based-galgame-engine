@@ -8,6 +8,8 @@ RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'P
 
 ## 中文快速上手
 
+主页默认只有「开始」，按回车也能进入故事。创作者可以在工作台的「主页」里换标题、选背景，或为番外添加入口。[主页设置教程](README_HOW_TO_USE.md#设置主页)
+
 在工作台的「数值」页编辑 `values.ini`，给角色起数值名、设定结局条件和随机气泡。玩家按 **V** 查看数值。
 
 **玩游戏**　完整解压玩家包，双击 `放学后的约定.exe`。点击或按空格继续，数字键 1–9 选分支，B 回顾，M 选歌，Esc 打开菜单存档或读档。[查看玩家说明](docs/玩家说明.txt)
@@ -22,6 +24,8 @@ RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'P
 [主线](story.txt) · [支线](routes/) · [角色演出示例](examples/characters.txt) · [背景](assets/bg/) · [立绘](assets/chars/) · [音乐](assets/music/) · [指令速查](docs/RULES.md)
 
 ## Quick start in English
+
+Click **开始** or press Enter to begin. The **主页** tab lets creators change the title and background or add optional links to story labels.
 
 Use the **数值** tab to define custom stats, conditional routes and floating phrases in `values.ini`. Press **V** in the game to view stats.
 

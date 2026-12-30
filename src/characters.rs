@@ -1,4 +1,24 @@
 use super::*;
+use script::Shake;
+
+impl Shake {
+    fn offset(self, elapsed: f64) -> Option<Vec2> {
+        let duration = match self { Self::Panic => 0.48, Self::Shy => 0.64 };
+        if !(0.0..duration).contains(&elapsed) { return None; }
+        let t = (elapsed / duration) as f32;
+        let phase = t * std::f32::consts::TAU;
+        Some(match self {
+            Self::Panic => {
+                let recoil = (t * 2.5).min(1.) * std::f32::consts::PI;
+                let decay = (1. - t).powi(2);
+                Vec2::new(12. * (phase * 4.).sin() * decay,
+                    -10. * recoil.sin().powi(2) + 2. * (phase * 3.).sin() * decay)
+            }
+            Self::Shy => Vec2::new(3.5 * (phase * 3.).sin(), 1.5 * (phase * 2.).sin())
+                * (phase * 0.5).sin(),
+        })
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct CharState {
@@ -8,11 +28,17 @@ pub(super) struct CharState {
     pub mirrored: bool,
     pub touch: bool,
     movement: Option<(f32, f64)>,
+    pub shake: Option<(Shake, f64)>,
 }
 
 impl CharState {
     pub fn new(expr: String, pos: String, now: f64) -> Self {
-        Self { expr, pos, entered_at: now, mirrored: false, touch: true, movement: None }
+        Self { expr, pos, entered_at: now, mirrored: false, touch: true, movement: None, shake: None }
+    }
+
+    pub fn shake_offset(&self, now: f64, animated: bool) -> Option<Vec2> {
+        let (kind, at) = self.shake?;
+        if animated { kind.offset(now - at) } else { None }
     }
 
     pub fn position(&self, now: f64, animated: bool) -> f32 {
@@ -67,6 +93,7 @@ pub(super) struct Browser {
     pub expr: String,
     pos: usize,
     mirror: bool,
+    preview: Option<(Shake, f64)>,
 }
 
 impl App {
@@ -90,9 +117,11 @@ impl App {
         for (id, c) in char_list.iter().rev() {
             let speaking = speaker_lower.as_ref().is_none_or(|s| s == &id.to_lowercase());
             let enter = if animated { ((now - c.entered_at) / 0.35).clamp(0., 1.) as f32 } else { 1. };
-            if animated && (enter < 1. || c.moving(now)) { ctx.request_repaint(); }
-            let cx = rect.left() + rect.width() * c.position(now, animated);
-            let bottom = bottom_y + (1. - enter) * 26.;
+            let shake = c.shake_offset(now, animated && !self.skip);
+            if animated && (enter < 1. || c.moving(now) || shake.is_some()) { ctx.request_repaint(); }
+            let offset = shake.unwrap_or_default();
+            let cx = rect.left() + rect.width() * c.position(now, animated) + offset.x;
+            let bottom = bottom_y + (1. - enter) * 26. + offset.y;
             let sprite = self.find_char_texture(ctx, id, &c.expr).map(|(key, mut image, size)| {
                 let height = ((bottom_y - rect.top()) * 0.83).min(rect.width() * 0.80);
                 let width = height * (size[0] as f32 / size[1] as f32).min(20.);
@@ -188,6 +217,7 @@ impl App {
                 if ui.selectable_label(browser.id == *id, name).on_hover_text(id).clicked() {
                     browser.id = id.clone();
                     browser.expr.clear();
+                    browser.preview = None;
                 }
             }
         });
@@ -202,21 +232,25 @@ impl App {
         let expr = browser.expr.clone();
         let mirror = browser.mirror;
         let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        let motion = browser.preview.and_then(|(kind, at)| kind.offset(now - at));
+        if motion.is_some() { ctx.request_repaint(); }
         if let Some((key, handle, [w, h])) = self.find_char_texture(&ctx, &id, &expr) {
             let touch = self.touch_texture(&ctx, &id, &expr);
             let height = if compact { 128. } else { 158. };
             let scale = (height / h as f32).min(ui.available_width() / w as f32);
             let size = Vec2::new(w as f32, h as f32) * scale;
             ui.vertical_centered(|ui| {
-                let (r, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-                let hovered = response.hover_pos().is_some_and(|p| {
+                let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let r = r.translate(motion.unwrap_or_default() * 0.6);
+                let hovered = ui.rect_contains_pointer(r) && ctx.pointer_hover_pos().is_some_and(|p| {
                     self.masks.get(&key).is_some_and(|mask| sprite_hit(r, [w,h], mask, p, mirror))
                 });
                 let image = touch.as_ref().filter(|_| hovered).unwrap_or(&handle);
                 let mut uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.,1.));
                 if mirror { std::mem::swap(&mut uv.min.x, &mut uv.max.x); }
                 ui.painter().image(image.id(), r, uv, Color32::WHITE);
-                ui.label(if touch.is_some() { "鼠标移到人物上试试" } else { "未配置触碰图" });
+                if !compact { ui.label(if touch.is_some() { "鼠标移到人物上试试" } else { "未配置触碰图" }); }
             });
         } else {
             ui.label("无法读取立绘，请检查 PNG 文件。");
@@ -237,6 +271,18 @@ impl App {
                 if ui.button(label).clicked() {
                     ctx.copy_text(cmd);
                     self.status = "已复制，粘贴到剧本中即可".into();
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("预览并复制");
+            for (label, kind, arg) in [("惊恐", Shake::Panic, "panic"), ("脸红", Shake::Shy, "shy")] {
+                let cmd = format!("shake {id} {arg}");
+                if ui.button(label).on_hover_text(&cmd).clicked() {
+                    self.portraits.preview = self.theme.animations.then_some((kind, now));
+                    ctx.copy_text(cmd);
+                    self.status = if self.theme.animations { "已复制，粘贴到台词前" } else { "已复制，样式中已关闭动画" }.into();
+                    ctx.request_repaint();
                 }
             }
         });
