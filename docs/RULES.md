@@ -81,7 +81,8 @@
       themes/                   主题库 .toml（可选）
       assets/bg/ assets/chars/  素材
       assets/music/             MP3 歌单
-      save1.txt                 存档（运行时自动生成）
+      assets/save1.txt          玩家存档（手动保存时生成，不随项目导出）
+      save1.txt                 工作台试读存档
 
 一键建骨架：在引擎文件夹运行 `.\creator.exe --new MyGame | Out-String`，再用 `.\creator.exe MyGame/story.txt` 打开，不需要复制 EXE。
 

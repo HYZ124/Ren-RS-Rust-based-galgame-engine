@@ -2,19 +2,24 @@ use std::{fs::{self, File}, io::{Read, Write}, path::Path};
 use zip::{write::FileOptions, ZipArchive, ZipWriter};
 use crate::script;
 
-pub struct Package(ZipArchive<File>);
+pub struct Package {
+    archive: ZipArchive<File>,
+    names: std::collections::HashMap<String, String>,
+}
 
 impl Package {
     pub fn open(path: &Path) -> Option<Self> {
-        ZipArchive::new(File::open(path).ok()?).ok().map(Self)
+        let archive = ZipArchive::new(File::open(path).ok()?).ok()?;
+        let names = archive.file_names().map(|name| (name.to_ascii_lowercase(), name.to_owned())).collect();
+        Some(Self { archive, names })
     }
 
     pub fn read(&mut self, key: &str) -> Option<Vec<u8>> {
         let mut data = Vec::new();
         let key = key.replace('\\', "/");
         // 与 Windows 文件夹预览一致，例如 bg park 也能读取 Park.PNG。
-        let name = self.0.file_names().find(|name| name.eq_ignore_ascii_case(&key))?.to_owned();
-        self.0.by_name(&name).ok()?.read_to_end(&mut data).ok()?;
+        let name = self.names.get(&key.to_ascii_lowercase())?;
+        self.archive.by_name(name).ok()?.read_to_end(&mut data).ok()?;
         Some(data)
     }
 

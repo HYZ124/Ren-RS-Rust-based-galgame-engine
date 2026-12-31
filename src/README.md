@@ -18,6 +18,7 @@
 | --- | --- |
 | 主页 | [home.rs](home.rs) 负责主页预览、按钮校验和 home.ini 存读。点击入口后才开始玩家剧情。 |
 | 角色 | [characters.rs](characters.rs) 管角色状态、走位、显示名、镜像和角色素材预览。 |
+| 图片加载 | [images.rs](images.rs) 在后台提前解码后续背景、表情和触碰图，按帧上传。刷新素材时丢弃旧任务结果，缓存超过预算后优先释放近期未使用的图片和触碰轮廓。 |
 | 玩家操作 | [controls.rs](controls.rs) 处理工具栏和菜单，[music.rs](music.rs) 播放歌单。存读档在 [main.rs](main.rs)。 |
 | 创作和预览 | [studio.rs](studio.rs) 组织工作台，[background.rs](background.rs) 选图和换景，[theme.rs](theme.rs) 读写样式。 |
 | 导出与加载 | [package.rs](package.rs) 将展开后的剧本、数值配置、样式和图片写进 `game.pak`，单独复制 MP3。玩家程序从包里加载内容。 |
@@ -32,3 +33,14 @@
 两个程序共用同一套播放代码。默认构建生成玩家程序，加上 `--features creator` 会启用工作台。分别运行 `cargo test --locked` 和 `cargo test --locked --features creator` 测试两个版本。有音频设备时可在命令末尾加 `-- --include-ignored` 测试实际播放。
 
 用工作台导出玩家版，或运行 `.\creator.exe --export 玩家版-1 | Out-String`。目标目录必须尚未创建。将导出的整个目录压缩后分发，EXE、导出目录和游戏 ZIP 都留在本地。
+
+## 复测卡顿
+
+在根目录单独运行以下命令，避免其他测试同时抢占 CPU。
+
+```powershell
+cargo test --locked --release scene_timings -- --ignored --nocapture
+cargo test --locked --release --features creator studio_home_reuses -- --nocapture
+```
+
+第一项用导出的示例包对比立即开始和在主页多等 450 毫秒，记录开场、触碰、换景和稳定画面的界面线程耗时。该计时包括 egui 绘制准备，未计入显卡上传、显示和后台任务。第二项检查工作台主页连续绘制时是否重复加载背景，以及手动刷新是否生效。

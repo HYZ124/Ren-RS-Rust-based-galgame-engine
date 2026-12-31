@@ -24,6 +24,8 @@ pub(super) struct Home {
 }
 
 impl Home {
+    pub fn background(&self) -> &str { &self.settings.background }
+
     pub fn window_title(&self) -> &str {
         let title = self.settings.title.trim();
         if title.is_empty() { "RenRS" } else { title }
@@ -101,7 +103,7 @@ impl Home {
 
 impl App {
     pub(super) fn home_tab(&mut self, ui: &mut egui::Ui) {
-        if self.bg_editor.files.is_none() { self.refresh_backgrounds(); }
+        if self.bg_editor.files.is_none() { self.list_backgrounds(); }
         ui.label("游戏标题");
         ui.add(egui::TextEdit::singleline(&mut self.home.settings.title)
             .hint_text("留空可使用自带标题的背景图").desired_width(f32::INFINITY).char_limit(32));
@@ -172,7 +174,7 @@ impl App {
             p.add(wash);
             if self.theme.show_petals && self.theme.animations {
                 draw_petals(&p, r, now);
-                ctx.request_repaint();
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
             }
             let scale = (r.height() / 760.).clamp(0.78, 1.4);
             let left = r.left() + r.width() * 0.105;

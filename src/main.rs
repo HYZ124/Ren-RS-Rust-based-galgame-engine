@@ -13,6 +13,7 @@ mod theme;
 mod values;
 mod reactions;
 mod home;
+mod images;
 
 use characters::CharState;
 use controls::Tab;
@@ -69,6 +70,7 @@ struct App {
     show_menu: bool,
     confirm_restart: bool,
     masks: HashMap<String, Vec<bool>>,
+    prefetch: images::Prefetch,
     textures: HashMap<String, Option<(TextureHandle, [usize; 2])>>,
     story_path: PathBuf,
     theme_path: PathBuf,
@@ -184,22 +186,23 @@ impl App {
             show_menu: false,
             confirm_restart: false,
             masks: HashMap::new(),
+            prefetch: Default::default(),
             textures: HashMap::new(),
             story_path,
             theme_path,
         }
     }
 
-    fn current_text(&self) -> Option<(Option<String>, String)> {
+    fn current_text(&self) -> Option<(Option<&str>, &str)> {
         match self.script.steps.get(self.idx) {
-            Some(Step::Say { speaker, text }) => Some((Some(speaker.clone()), text.clone())),
-            Some(Step::Narrate(t)) => Some((None, t.clone())),
+            Some(Step::Say { speaker, text }) => Some((Some(speaker), text)),
+            Some(Step::Narrate(t)) => Some((None, t)),
             _ => None,
         }
     }
-    fn current_choice(&self) -> Option<Vec<(String, String)>> {
+    fn current_choice(&self) -> Option<&[(String, String)]> {
         match self.script.steps.get(self.idx) {
-            Some(Step::Choice(o)) => Some(o.clone()),
+            Some(Step::Choice(o)) => Some(o),
             _ => None,
         }
     }
@@ -214,6 +217,12 @@ impl App {
     }
 
     fn apply_until_text(&mut self, now: f64) {
+        if self.entered_idx == Some(self.idx) { return; }
+        if self.current_choice().is_some() {
+            self.skip = false;
+            self.auto_timer = 0.;
+            return;
+        }
         let mut budget = self.script.steps.len().saturating_mul(4).max(4096);
         loop {
             let Some(step) = self.script.steps.get(self.idx).cloned() else { break };
@@ -352,8 +361,8 @@ impl App {
     }
 
     fn choose(&mut self, target: &str, now: f64) {
-        let title = self.current_choice().unwrap_or_default().into_iter()
-            .find(|(_, label)| label == target).map(|(title, _)| title)
+        let title = self.current_choice().unwrap_or_default().iter()
+            .find(|(_, label)| label == target).map(|(title, _)| title.clone())
             .unwrap_or_else(|| target.to_owned());
         if let Some(&p) = self.script.labels.get(target) {
             self.idx = p;
@@ -425,6 +434,7 @@ impl App {
                 }
                 self.script_error.clear();
                 self.textures.clear();
+                self.prefetch.invalidate();
                 self.masks.clear();
                 self.portraits = Default::default();
                 self.restart(now);
@@ -436,6 +446,13 @@ impl App {
             }
             Err(e) => self.script_error = e,
         }
+    }
+
+    fn save_path(&self) -> PathBuf {
+        if CREATOR && self.package.is_none() {
+            return self.story_path.with_file_name("save1.txt");
+        }
+        self.theme_path.with_file_name("assets").join("save1.txt")
     }
 
     fn save_game(&mut self) {
@@ -452,18 +469,27 @@ impl App {
         for ((id, name), value) in &self.values {
             s.push_str(&format!("value {id} {name} {value}\n"));
         }
-        let p = self.story_path.with_file_name("save1.txt");
-        match std::fs::write(&p, s) {
+        let p = self.save_path();
+        let result = std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, s));
+        match result {
             Ok(_) => self.status = "已存档".into(),
             Err(e) => self.status = format!("存档失败：{}", e),
         }
     }
 
     fn load_game(&mut self, now: f64) {
-        let p = self.story_path.with_file_name("save1.txt");
-        let Ok(text) = std::fs::read_to_string(&p) else {
-            self.status = "还没有存档".into();
-            return;
+        let mut result = std::fs::read_to_string(self.save_path());
+        for name in ["save1.txt", "save.txt"] {
+            if !result.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) { break; }
+            result = std::fs::read_to_string(self.story_path.with_file_name(name));
+        }
+        let text = match result {
+            Ok(text) => text,
+            Err(e) => {
+                self.status = if e.kind() == std::io::ErrorKind::NotFound { "还没有存档".into() }
+                    else { format!("读档失败：{e}") };
+                return;
+            }
         };
         let Some(idx) = text.lines().find_map(|line| line.strip_prefix("idx="))
             .and_then(|v| v.trim().parse::<usize>().ok())
@@ -528,44 +554,16 @@ impl App {
         self.status = "已载入存档".into();
     }
 
-    fn get_texture(&mut self, ctx: &egui::Context, key: &str) -> Option<(TextureHandle, [usize; 2])> {
-        if let Some(v) = self.textures.get(key) {
-            return v.clone();
-        }
-        let path = self.theme_path.parent().unwrap_or(std::path::Path::new(".")).join(key);
-        let bytes = match &mut self.package {
-            Some(pak) => pak.read(key),
-            None => std::fs::read(path).ok(),
-        };
-        let loaded = bytes.and_then(|data| {
-            let img = image::load_from_memory(&data).ok()?;
-            let rgba = img.to_rgba8();
-            let (w, h) = (rgba.width() as usize, rgba.height() as usize);
-            if key.starts_with("assets/chars/") {
-                self.masks.insert(key.into(), rgba.pixels().map(|p| p[3] >= 32).collect());
-            }
-            let color = egui::ColorImage::from_rgba_unmultiplied([w, h], rgba.as_raw());
-            Some((ctx.load_texture(key, color, egui::TextureOptions::default()), [w, h]))
-        });
-        self.textures.insert(key.to_string(), loaded.clone());
-        loaded
-    }
-
-    fn char_texture_candidates(&self, id: &str, expr: &str) -> Vec<String> {
-        let mut v = vec![format!("assets/chars/{}_{}.png", id, expr)];
-        for e in ["png", "jpg", "jpeg", "webp"] {
-            v.push(format!("assets/chars/{}.{}", id, e));
-        }
-        v.push(format!("assets/chars/{}_normal.png", id));
-        v
-    }
     fn find_char_texture(
         &mut self,
         ctx: &egui::Context,
         id: &str,
         expr: &str,
     ) -> Option<(String, TextureHandle, [usize; 2])> {
-        for c in self.char_texture_candidates(id, expr) {
+        let names = std::iter::once(format!("assets/chars/{id}_{expr}.png"))
+            .chain(["png", "jpg", "jpeg", "webp"].into_iter().map(|e| format!("assets/chars/{id}.{e}")))
+            .chain(std::iter::once_with(|| format!("assets/chars/{id}_normal.png")));
+        for c in names {
             if let Some((handle, size)) = self.get_texture(ctx, &c) {
                 return Some((c, handle, size));
             }
@@ -582,6 +580,13 @@ impl eframe::App for App {
 
 impl App {
     fn render(&mut self, ctx: &egui::Context) {
+        self.prepare_images(ctx);
+        if self.on_home { self.schedule_images(ctx); }
+        self.render_scene(ctx);
+        if !self.on_home { self.schedule_images(ctx); }
+    }
+
+    fn render_scene(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let dt = ((now - self.last_time).clamp(0.0, 0.1)) as f32;
         self.last_time = now;
@@ -598,20 +603,19 @@ impl App {
             self.revealed = f32::MAX;
         } else if !self.fully_revealed() {
             self.revealed += dt * speed;
-            ctx.request_repaint();
-        }
-        if now - self.bg_changed_at < 0.7 {
-            ctx.request_repaint();
+            let next_letter = (1. - self.revealed.fract()) / speed;
+            ctx.request_repaint_after(std::time::Duration::from_secs_f32(next_letter.clamp(0.001, 0.08)));
         }
         if self.is_end() {
             self.skip = false;
             self.auto = false;
         }
         if self.auto && !self.overlay_open() && !self.show_editor && !self.is_end() && self.current_choice().is_none() && self.fully_revealed() {
-            ctx.request_repaint();
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
             self.auto_timer += dt;
             if self.auto_timer > 1.1 {
                 self.advance(now);
+                ctx.request_repaint();
             }
         }
         if self.skip && !self.overlay_open() && !self.show_editor && !self.is_end() && self.current_choice().is_none() {
@@ -648,7 +652,11 @@ impl App {
             else { self.show_menu = true; }
         }
         self.studio(ctx, now);
-        if !self.show_editor || self.tab != Tab::Background { self.bg_editor.close(); }
+        if !self.show_editor || !matches!(self.tab, Tab::Background | Tab::Home) {
+            self.bg_editor.close();
+        } else if self.tab == Tab::Home {
+            self.bg_editor.preview = None;
+        }
         let stage_rect = ctx.available_rect();
         if self.show_editor && self.tab == Tab::Home {
             self.close_overlay();
@@ -668,14 +676,14 @@ impl App {
                 let rect = ui.max_rect();
                 let painter = ui.painter_at(rect);
 
-                let fade = if self.theme.animations {
+                let fade = if self.theme.animations && self.prev_background != self.background && self.bg_editor.preview.is_none() {
                     ((now - self.bg_changed_at) / 0.6).clamp(0.0, 1.0) as f32
                 } else {
                     1.0
                 };
-                let prev_name = self.prev_background.clone();
                 let cur_name = self.bg_editor.preview.clone().unwrap_or_else(|| self.background.clone());
-                if fade < 1.0 && prev_name != cur_name {
+                if fade < 1.0 {
+                    let prev_name = self.prev_background.clone();
                     let prev_tex = self.find_named_bg_texture(ctx, &prev_name);
                     draw_background(&painter, rect, &prev_name, prev_tex, 1.0);
                 }
@@ -726,7 +734,7 @@ impl App {
                     }
                     .show(ui, |ui| {
                         ui.vertical_centered(|ui| {
-                            for (text, target) in &options {
+                            for (text, target) in options {
                                 let btn = egui::Button::new(
                                     RichText::new(text).size(self.theme.choice_size).color(self.theme.foreground()),
                                 )
@@ -748,10 +756,9 @@ impl App {
 
         if !self.is_end() && self.current_choice().is_none() {
             if let Some((speaker, full_text)) = self.current_text() {
-                let shown: String = full_text
-                    .chars()
-                    .take(self.revealed as usize)
-                    .collect();
+                let end = full_text.char_indices().nth(self.revealed as usize)
+                    .map_or(full_text.len(), |(byte, _)| byte);
+                let shown = &full_text[..end];
                 let accent = self.theme.accent;
                 let th = self.theme.clone();
                 let stage = stage_rect;
@@ -781,7 +788,7 @@ impl App {
                                 ui.add_space(6.0);
                             }
                             ui.label(
-                                RichText::new(&shown).size(th.text_size).color(th.foreground()),
+                                RichText::new(shown).size(th.text_size).color(th.foreground()),
                             );
                             if th.show_indicator && self.fully_revealed() {
                                 let tip = ui.min_rect().right_bottom() + Vec2::new(12., -8.);
@@ -1277,6 +1284,7 @@ mod tests {
         let dir = PathBuf::from(format!("target/test-save-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         app.story_path = dir.join("story.txt");
+        app.theme_path = dir.join("theme.toml");
         app.save_game();
         assert!(app.status.contains("已存档"));
         app.returns.clear();
@@ -1288,7 +1296,7 @@ mod tests {
         assert_eq!(app.current_text().unwrap().1, "支线");
         next(&mut app);
         assert_eq!(app.current_text().unwrap().1, "主线");
-        std::fs::write(dir.join("save1.txt"), "idx=999999\n").unwrap();
+        std::fs::write(app.save_path(), "idx=999999\n").unwrap();
         app.load_game(0.);
         assert!(app.status.contains("存档无效"));
         assert_eq!(app.current_text().unwrap().1, "主线");
@@ -1345,6 +1353,7 @@ mod tests {
         let dir = PathBuf::from(format!("target/test-role-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         app.story_path = dir.join("story.txt");
+        app.theme_path = dir.join("theme.toml");
         app.save_game();
         next(&mut app);
         assert!(app.chars.is_empty());

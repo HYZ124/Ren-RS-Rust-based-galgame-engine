@@ -103,7 +103,7 @@ impl App {
             .current_text()
             .and_then(|(s, _)| s)
             .map(|s| s.to_lowercase());
-        let char_list = self.chars.clone();
+        let char_list = std::mem::take(&mut self.chars);
         let bottom_y = rect.bottom() + 14.;
         let pointer = ctx.pointer_hover_pos().filter(|p| {
             rect.contains(*p) && !tools.contains(*p) && !self.overlay_open() && self.current_choice().is_none()
@@ -150,6 +150,7 @@ impl App {
                 draw_placeholder(painter, id, c, cx, bottom, bottom_y - rect.top(), enter, dim);
             }
         }
+        self.chars = char_list;
     }
 
     pub(super) fn actor_mut(&mut self, id: &str) -> Option<&mut CharState> {
@@ -163,6 +164,7 @@ impl App {
     }
 
     fn refresh_portraits(&mut self) {
+        self.prefetch.invalidate();
         let dir = self.theme_path.with_file_name("assets/chars");
         let mut files = BTreeMap::<String, Vec<String>>::new();
         let mut ids: Vec<_> = self.script.roles.keys().map(String::as_str).collect();

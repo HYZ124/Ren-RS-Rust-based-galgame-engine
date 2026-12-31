@@ -34,8 +34,13 @@ impl App {
     }
 
     pub(super) fn refresh_backgrounds(&mut self) {
+        self.prefetch.invalidate();
         self.textures.retain(|key, _| !key.starts_with("assets/bg/"));
         self.bg_editor.preview = None;
+        self.list_backgrounds();
+    }
+
+    pub(super) fn list_backgrounds(&mut self) {
         self.bg_editor.message.clear();
         let mut files = Vec::new();
         match std::fs::read_dir(self.bg_dir()) {
@@ -55,7 +60,7 @@ impl App {
     }
 
     pub(super) fn background_panel(&mut self, ui: &mut egui::Ui) {
-        if self.bg_editor.files.is_none() { self.refresh_backgrounds(); }
+        if self.bg_editor.files.is_none() { self.list_backgrounds(); }
         ui.heading("场景背景");
         ui.horizontal(|ui| {
             #[cfg(windows)]

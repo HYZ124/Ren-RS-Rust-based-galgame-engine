@@ -17,7 +17,7 @@ If you have a game ZIP, extract it to a folder you can write to. Open `放学后
 | Advance automatically | **自动**. Playback waits at choices. Click **暂停** to stop auto-advance. |
 | Save or load | Esc or **菜单**, then **存档** (save) or **读档** (load). |
 
-Save before quitting. There is one slot, stored in `save1.txt` next to the game. To add a song, open **歌单**, click **打开音乐文件夹** (Open music folder), copy in an MP3, and click **刷新歌单** (Refresh).
+Save before quitting. The player stores one slot in `assets/save1.txt`. If it is missing, the game checks for an older `save1.txt` or `save.txt` beside the executable. To add a song, open **歌单**, click **打开音乐文件夹** (Open music folder), copy in an MP3, and click **刷新歌单** (Refresh).
 
 ## 2. Open the editor
 

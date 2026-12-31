@@ -2,11 +2,70 @@
 use super::*;
 use egui::{Event, FullOutput, Key};
 
+#[test]
+#[ignore = "manual timing, run alone with --ignored --nocapture"]
+fn scene_timings() {
+    use std::time::{Duration, Instant};
+    let dir = PathBuf::from(format!("target/scene-timings-{}", std::process::id()));
+    package::export("story.txt".as_ref(), ".".as_ref(), &dir, "Cargo.toml".as_ref()).unwrap();
+    for delay in [0, 0, 0, 450, 450, 450] {
+        let mut s = Screen::new(App::from_package(&dir));
+        std::thread::sleep(Duration::from_millis(delay));
+        let draw = |s: &mut Screen, events| {
+            let t = Instant::now();
+            let frame = s.frame(events);
+            let _ = s.ctx.tessellate(frame.shapes, 1.);
+            t.elapsed().as_secs_f64() * 1000.
+        };
+        s.app.show_editor = false;
+        let enter = |pressed| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+        let click = draw(&mut s, vec![enter(true), enter(false)]);
+        assert!(!s.app.on_home);
+        let first = draw(&mut s, vec![]);
+        let hover = draw(&mut s, vec![Event::PointerMoved(egui::pos2(208., 218.))]);
+        let mut peak = 0_f64;
+        for _ in 0..40 {
+            if s.app.is_end() { break; }
+            if s.app.current_choice().is_some() { s.app.choose("park", s.time); }
+            else { s.app.revealed = 999.; s.app.advance(s.time); }
+            peak = peak.max(draw(&mut s, vec![Event::PointerGone]));
+        }
+        let warm = (0..100).map(|_| draw(&mut s, vec![])).sum::<f64>() / 100.;
+        assert!(s.app.is_end() && s.app.script_error.is_empty());
+        println!("UI ms (home wait {delay}ms): start {click:.3} opening {first:.3} hover {hover:.3} peak_switch {peak:.3} warm {warm:.3}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 struct Screen {
     ctx: egui::Context,
     app: App,
     time: f64,
     size: Vec2,
+}
+
+#[test]
+#[cfg(feature = "creator")]
+fn studio_home_reuses_background_until_refresh() {
+    let mut s = Screen::from_text("bg sunset\n开场");
+    s.app.show_editor = true;
+    s.app.tab = Tab::Home;
+    s.frame(vec![]);
+    let id = |s: &Screen| s.app.textures["assets/bg/sunset.png"].as_ref().unwrap().0.id();
+    let first = id(&s);
+    let mut replacements = 0;
+    let start = std::time::Instant::now();
+    for _ in 0..15 {
+        s.frame(vec![]);
+        if id(&s) != first { replacements += 1; }
+    }
+    println!("studio home {:.3}ms/frame, {replacements} replacements", start.elapsed().as_secs_f64()*1000./15.);
+    assert_eq!(replacements, 0);
+    s.click("刷新图片");
+    assert_ne!(id(&s), first);
+    let refreshed = id(&s);
+    s.frame(vec![]);
+    assert_eq!(id(&s), refreshed);
 }
 
 impl Screen {
@@ -64,6 +123,37 @@ impl Screen {
 }
 
 #[test]
+fn legacy_save_loading_and_new_slot_precedence() {
+    use std::fs;
+    let dir = PathBuf::from(format!("target/test-save-path-{}", std::process::id()));
+    let out = dir.join("export");
+    fs::create_dir_all(dir.join("assets")).unwrap();
+    let story = dir.join("story.txt");
+    fs::write(&story, "开场\n旧进度\n新进度\nend").unwrap();
+    fs::write(dir.join("assets/save1.txt"), "idx=0").unwrap();
+    package::export(&story, &dir, &out, "Cargo.toml".as_ref()).unwrap();
+    let mut game = App::from_package(&out);
+    assert!(!out.join("assets/save1.txt").exists());
+    assert!(game.package.as_mut().unwrap().read("assets/save1.txt").is_none());
+    fs::write(out.join("save.txt"), "idx=1").unwrap();
+    game.load_game(0.);
+    assert_eq!(game.current_text().unwrap().1, "旧进度");
+    fs::write(out.join("save1.txt"), "idx=0").unwrap();
+    game.load_game(1.);
+    assert_eq!(game.current_text().unwrap().1, "开场");
+    game.start_at(2, 2.);
+    game.save_game();
+    assert_eq!(fs::read_to_string(out.join("save1.txt")).unwrap(), "idx=0");
+    assert!(out.join("assets/save1.txt").is_file());
+    drop(game);
+    let mut game = App::from_package(&out);
+    game.load_game(3.);
+    assert_eq!(game.current_text().unwrap().1, "新进度");
+    drop(game);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn home_buttons_survive_export_and_skip_unrelated_opening_steps() {
     let dir = PathBuf::from(format!("target/test-home-{}-{}", std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
@@ -94,6 +184,7 @@ fn home_buttons_survive_export_and_skip_unrelated_opening_steps() {
         assert_eq!(s.app.current_text().unwrap().1, if extra { "番外故事" } else { "主线" });
         assert_eq!(s.app.values.is_empty(), extra);
         assert!(!out.join("save1.txt").exists());
+        assert!(!out.join("assets/save1.txt").exists());
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -148,7 +239,8 @@ fn exported_player_interactions_and_endings() {
     }
     screen.click("菜单");
     screen.click("存档");
-    assert!(dir.join("save1.txt").is_file());
+    assert!(dir.join("assets/save1.txt").is_file());
+    assert!(!dir.join("save1.txt").exists());
     screen.key(Key::Space);
     assert_ne!(screen.app.idx, start);
     screen.click("菜单");

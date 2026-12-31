@@ -367,7 +367,7 @@ mod tests {
         let src = "label start:\nfav yuki +2\n你好\nlabel finish:\n再见";
         let mut script = script::parse_script(src).unwrap();
         script.config = Config::parse("[yuki]\n心情 = 0,-10,10\nat start 心情 +4\nat finish 心情 =-12".into()).unwrap();
-        let mut app = App::from_script(dir.join("story.txt"), "theme.toml".into(), Theme::default(), src.into(), String::new(), script);
+        let mut app = App::from_script(dir.join("story.txt"), dir.join("theme.toml"), Theme::default(), src.into(), String::new(), script);
         app.restart(0.);
         app.save_game();
         app.revealed = f32::MAX;
@@ -379,7 +379,7 @@ mod tests {
             assert_eq!(app.values[&key], 4);
             assert_eq!(app.values[&("yuki".into(), FAV.into())], 2);
         }
-        std::fs::write(dir.join("save1.txt"), format!("idx={}\nfav yuki 8\n", app.idx)).unwrap();
+        std::fs::write(app.save_path(), format!("idx={}\nfav yuki 8\n", app.idx)).unwrap();
         app.load_game(6.);
         assert_eq!(app.values[&key], 0);
         assert_eq!(app.values[&("yuki".into(), FAV.into())], 8);
