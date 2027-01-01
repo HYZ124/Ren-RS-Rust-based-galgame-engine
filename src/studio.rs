@@ -137,6 +137,35 @@ impl App {
     }
 
     fn story_tab(&mut self, ui: &mut egui::Ui, now: f64) {
+        ui.collapsing("逐句配音（可选）", |ui| {
+            let dir = self.theme_path.with_file_name("assets/voice");
+            ui.label("点击 MP3 复制指令，粘贴到对应台词或旁白的上一行。保存并重载后试听。");
+            #[cfg(windows)]
+            if ui.button("打开配音文件夹").clicked() {
+                if let Err(e) = std::fs::create_dir_all(&dir)
+                    .and_then(|_| std::process::Command::new("explorer.exe").arg(&dir).spawn()) {
+                    self.status = e.to_string();
+                }
+            }
+            if ui.button("刷新配音").clicked() { self.voice.files = None; }
+            let files = self.voice.files.get_or_insert_with(|| {
+                let mut names: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+                    .filter(|f| f.file_type().is_ok_and(|t| t.is_file()))
+                    .filter_map(|f| f.file_name().into_string().ok())
+                    .filter(|name| voice::valid_name(name)).collect();
+                names.sort();
+                names
+            });
+            if files.is_empty() { ui.label("把录音放进 assets/voice/，每句一个 MP3。"); }
+            egui::ScrollArea::vertical().id_salt("voice_files").max_height(136.).show(ui, |ui| {
+                for name in files.iter() {
+                    if ui.button(name).clicked() {
+                        ui.ctx().copy_text(format!("voice {name}\n"));
+                        self.status = format!("已复制 voice {name}");
+                    }
+                }
+            });
+        });
         ui.collapsing("跳到故事线", |ui| {
             ui.label("按上次重载的内容预览，保留当前场景和数值，清空返回记录。");
             let mut labels: Vec<_> = self.script.labels.iter().collect();
@@ -149,6 +178,7 @@ impl App {
                 }
             }
             if let Some(idx) = selected {
+                self.reset_reading();
                 self.auto = false;
                 self.skip = false;
                 self.idx = idx;

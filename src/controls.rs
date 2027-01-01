@@ -8,10 +8,11 @@ const PAPER: Color32 = Color32::from_rgb(255, 247, 235);
 pub(super) enum Tab { Story, Characters, Values, Background, Style, Home }
 
 #[derive(Clone, Copy)]
-enum Action { History, Songs, Auto, Menu, Studio }
+enum Action { Back, History, Songs, Auto, Menu, Studio }
 
 fn tool(ui: &mut egui::Ui, action: Action, label: &str, active: bool) -> bool {
-    let (r, response) = ui.allocate_exact_size(vec2(76., 34.), Sense::click());
+    let width = if matches!(action, Action::Back) { 64. } else { 76. };
+    let (r, response) = ui.allocate_exact_size(vec2(width, 34.), Sense::click());
     let p = ui.painter();
     if active || response.hovered() {
         p.rect_filled(r, 16., if active { PAPER } else { Color32::from_white_alpha(36) });
@@ -22,6 +23,11 @@ fn tool(ui: &mut egui::Ui, action: Action, label: &str, active: bool) -> bool {
     let stroke = Stroke::new(1.5_f32, ink);
     let line = |a, b| p.line_segment([a, b], stroke);
     match action {
+        Action::Back => {
+            line(at(-7.,0.),at(6.,0.));
+            line(at(-7.,0.),at(-1.,-6.));
+            line(at(-7.,0.),at(-1.,6.));
+        }
         Action::History => {
             for x in [-7., 7.] {
                 p.add(Shape::line(vec![at(0.,-4.), at(x,-6.), at(x,5.), at(0.,7.)], stroke));
@@ -85,7 +91,8 @@ impl App {
             .movable(false).pivot(Align2::RIGHT_TOP)
             .fixed_pos(stage.right_top() + vec2(-16., 16.))
             .show(ctx, |ui| {
-                ui.set_width(if CREATOR { 388. } else { 312. });
+                let compact = CREATOR && stage.width() < 470.;
+                ui.set_width(if compact { 388. } else if CREATOR { 452. } else { 376. });
                 egui::Frame::none().fill(Color32::from_rgba_unmultiplied(35,26,38,217))
                     .inner_margin(egui::Margin::same(4.)).rounding(22.)
                     .show(ui, |ui| {
@@ -94,6 +101,7 @@ impl App {
                             if CREATOR && tool(ui, Action::Studio, "创作", self.show_editor) {
                                 self.show_editor = !self.show_editor;
                             }
+                            if !compact && tool(ui, Action::Back, "回退", false) { self.back(); }
                             if tool(ui, Action::History, "回顾", self.show_backlog) { self.history(); }
                             if tool(ui, Action::Songs, "歌单", self.music.open) { self.songs(); }
                             if tool(ui, Action::Auto, if self.auto { "暂停" } else { "自动" }, self.auto) {
@@ -131,6 +139,14 @@ impl App {
                     }
                     if item(ui, "取消") { self.confirm_restart = false; }
                     return;
+                }
+                if CREATOR && stage.width() < 470. && item(ui, "回退  Backspace") {
+                    self.back();
+                    return;
+                }
+                if !self.script.voices.is_empty() && item(ui, if self.voice.enabled() { "关闭配音  T" } else { "开启配音  T" }) {
+                    self.toggle_voice();
+                    self.close_overlay();
                 }
                 if !self.values.is_empty() && item(ui, "角色数值  V") {
                     self.close_overlay();

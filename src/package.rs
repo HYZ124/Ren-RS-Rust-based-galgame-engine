@@ -37,6 +37,14 @@ pub fn export(entry: &Path, root: &Path, out: &Path, player: &Path) -> Result<()
     if !player.is_file() { return Err("请把玩家版 EXE 放在创作者程序旁边".into()); }
     let home = crate::home::Home::load(&root.join("theme.toml"));
     let settings = home.checked_text(&story)?;
+    let mut clips = std::collections::BTreeMap::new();
+    for (&idx, name) in &story.voices {
+        let path = root.join("assets/voice").join(name);
+        if !path.is_file() {
+            return Err(format!("{}：找不到配音 assets/voice/{name}", story.location(story.step_lines[idx])).into());
+        }
+        clips.entry(name.to_ascii_lowercase()).or_insert(name);
+    }
     fs::create_dir(out)?;
     let mut archive = ZipWriter::new(File::create(out.join("game.pak"))?);
     archive.start_file("home.ini", FileOptions::default())?;
@@ -80,6 +88,10 @@ pub fn export(entry: &Path, root: &Path, out: &Path, player: &Path) -> Result<()
                 std::io::copy(&mut File::open(path)?, &mut archive)?;
             }
         }
+    }
+    for name in clips.values() {
+        archive.start_file(format!("assets/voice/{name}"), FileOptions::default().compression_method(zip::CompressionMethod::Stored))?;
+        std::io::copy(&mut File::open(root.join("assets/voice").join(name))?, &mut archive)?;
     }
     archive.finish()?;
     fs::write(out.join("许可说明.txt"), include_bytes!("../docs/NOTICES.txt"))?;

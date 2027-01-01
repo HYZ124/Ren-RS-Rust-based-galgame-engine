@@ -8,6 +8,8 @@ RenRS is a lightweight visual novel engine written in Rust and inspired by Ren'P
 
 ## 中文快速上手
 
+[离线互动教程](docs/RenRS-图解教程.html) · 作者可以[逐句指定配音](assets/voice/README.md)。按 **T** 开关配音，按 **Backspace** 回退。
+
 主页默认只有「开始」，按回车也能进入故事。创作者可以在工作台的「主页」里换标题、选背景，或为番外添加入口。[主页设置教程](README_HOW_TO_USE.md#设置主页)
 
 在工作台的「数值」页编辑 `values.ini`，给角色起数值名、设定结局条件和随机气泡。玩家按 **V** 查看数值。

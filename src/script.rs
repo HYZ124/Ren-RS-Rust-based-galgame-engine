@@ -32,6 +32,8 @@ pub struct Role {
 }
 
 pub struct Script {
+    pub voices: HashMap<usize, String>,
+    voice_warnings: Vec<String>,
     pub config: crate::values::Config,
     pub roles: HashMap<String, Role>,
     pub steps: Vec<Step>,
@@ -87,6 +89,7 @@ impl Script {
 
         let mut configured = HashSet::new();
         let mut warnings = self.config.check(self, &mut configured);
+        warnings.extend(self.voice_warnings.iter().cloned());
         configured.extend(entries.map(str::to_owned));
         let mut targeted: HashSet<_> = configured.iter().map(String::as_str).collect();
         let mut speakers = HashSet::new();
@@ -222,11 +225,19 @@ pub fn parse_expanded(path: &std::path::Path, text: &str) -> Result<(Script, Str
         e
     })?;
     script.sources = sources;
+    for (&idx, name) in &script.voices {
+        if !root.join("assets/voice").join(name).is_file() {
+            script.voice_warnings.push(format!("{}：找不到配音 assets/voice/{name}", script.location(script.step_lines[idx])));
+        }
+    }
+    script.voice_warnings.sort();
     script.config = crate::values::Config::parse(crate::values::read(path)?)?;
     Ok((script, expanded))
 }
 
 pub fn parse_script(text: &str) -> Result<Script, String> {
+    let mut voices = HashMap::new();
+    let mut pending = None;
     let mut roles = HashMap::new();
     let mut steps: Vec<Step> = Vec::new();
     let mut step_lines: Vec<usize> = Vec::new();
@@ -242,6 +253,13 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
             continue;
         }
 
+        let binding = pending.take();
+        if let Some((at, _)) = &binding {
+            if line == "menu:" || line == "choice:" || line.starts_with("label ") {
+                return Err(format!("第{at}行：voice 后请紧接一句台词或旁白"));
+            }
+        }
+        let before = steps.len();
         if let Some(name) = line.strip_suffix(':') {
             let name = name.trim();
             if name.starts_with("label ") {
@@ -317,6 +335,16 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         let rest = parts.next().unwrap_or("").trim();
 
         match cmd {
+            "voice" => {
+                if binding.is_some() {
+                    return Err(format!("第{lineno}行：一句台词只能指定一个配音"));
+                }
+                let name = rest.trim_matches('"');
+                if !crate::voice::valid_name(name) {
+                    return Err(format!("第{lineno}行：用法 voice 小雪01.mp3，只写 assets/voice 中的文件名"));
+                }
+                pending = Some((lineno, name.to_owned()));
+            }
             "role" => {
                 let bad = || format!("第{lineno}行：用法 role yuki 小雪 #ffccaa，颜色可省略");
                 let (id, name) = rest.split_once(char::is_whitespace).ok_or_else(bad)?;
@@ -432,6 +460,15 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
                 }
             }
         }
+        if let Some((at, name)) = binding {
+            if !matches!(steps[before..].last(), Some(Step::Say { .. } | Step::Narrate(_))) {
+                return Err(format!("第{at}行：voice 后请紧接一句台词或旁白"));
+            }
+            voices.insert(steps.len() - 1, name);
+        }
+    }
+    if let Some((at, _)) = pending {
+        return Err(format!("第{at}行：voice 后缺少台词或旁白"));
     }
 
     for (n, s) in steps.iter().enumerate() {
@@ -457,7 +494,7 @@ pub fn parse_script(text: &str) -> Result<Script, String> {
         }
     }
 
-    Ok(Script { config: Default::default(), roles, steps, labels, step_lines, sources: Vec::new() })
+    Ok(Script { voices, voice_warnings: Vec::new(), config: Default::default(), roles, steps, labels, step_lines, sources: Vec::new() })
 }
 
 fn split_say(line: &str) -> Option<(String, String)> {

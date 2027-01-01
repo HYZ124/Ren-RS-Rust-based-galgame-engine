@@ -3,6 +3,46 @@ use super::*;
 use egui::{Event, FullOutput, Key};
 
 #[test]
+fn back_restores_branch_values_return_address_and_cast() {
+    let mut s = Screen::from_text("bg park\nchar yuki shy left\nyuki: 开场\nchoice:\n- 递信 -> give\n- 等等 -> wait\nlabel give:\nfav yuki +5\nbg library\nmove yuki right\nmirror yuki on\ntouch yuki off\ncall memory\n回来了\nend\nlabel memory:\nyuki[happy]: 回忆\nreturn\nlabel wait:\n再等等\nend");
+    s.app.theme.typewriter_speed = 0.;
+    s.key(Key::Backspace);
+    assert_eq!(s.app.backlog.len(), 1);
+    s.key(Key::Space);
+    let choice = s.app.idx;
+    for _ in 0..3 {
+        s.key(Key::Num1);
+        assert_eq!(s.app.current_text().unwrap().1, "回忆");
+        let stack = s.app.returns.clone();
+        assert_eq!(stack.len(), 1);
+        assert_eq!(s.app.values.values().copied().sum::<i32>(), 5);
+        s.key(Key::Space);
+        assert!(s.app.returns.is_empty());
+        s.key(Key::Space);
+        assert!(s.app.is_end());
+        s.click("回退");
+        assert_eq!(s.app.current_text().unwrap().1, "回来了");
+        s.key(Key::Backspace);
+        assert_eq!(s.app.returns, stack);
+        assert_eq!(s.app.background, "library");
+        let c = &s.app.chars["yuki"];
+        assert!(c.mirrored && !c.touch && c.expr == "happy" && c.pos == "right");
+        s.key(Key::Backspace);
+        assert_eq!(s.app.idx, choice);
+        assert_eq!(s.app.background, "park");
+        assert_eq!(s.app.backlog.len(), 1);
+        assert!(s.app.values.is_empty() && s.app.returns.is_empty());
+        let c = &s.app.chars["yuki"];
+        assert!(!c.mirrored && c.touch && c.expr == "shy" && c.pos == "left");
+    }
+    s.key(Key::Num2);
+    assert_eq!(s.app.current_text().unwrap().1, "再等等");
+    s.app.restart(s.time);
+    s.app.back();
+    assert_eq!(s.app.current_text().unwrap().1, "开场");
+}
+
+#[test]
 #[ignore = "manual timing, run alone with --ignored --nocapture"]
 fn scene_timings() {
     use std::time::{Duration, Instant};
@@ -246,6 +286,10 @@ fn exported_player_interactions_and_endings() {
     screen.click("菜单");
     screen.click("读档");
     assert_eq!(screen.app.idx, start);
+    screen.key(Key::Backspace);
+    assert_eq!(screen.app.idx, start);
+    assert!(screen.app.status.is_empty());
+    assert!(screen.app.notice.as_ref().is_some_and(|(msg, _)| msg.contains("起点")));
     screen.click("自动");
     assert!(screen.app.auto);
     screen.click("暂停");

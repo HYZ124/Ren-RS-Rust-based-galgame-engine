@@ -14,6 +14,7 @@
     role yuki 小雪 #e3caff    全剧显示名和可选的名字颜色
     char <id> <表情> <位置>    角色上场（left / center / right）
     face <id> <表情>           原地换表情
+    voice 小雪01.mp3          给下一句配音，文件放 assets/voice/（可选）
     yuki[happy]: 明天见！      换表情并说话
     move yuki center          移到中央，关闭动画时直接到位
     shake yuki panic          惊恐急抖，也可写 shake yuki 惊恐

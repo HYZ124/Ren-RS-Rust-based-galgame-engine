@@ -14,6 +14,8 @@ mod values;
 mod reactions;
 mod home;
 mod images;
+mod voice;
+mod rewind;
 
 use characters::CharState;
 use controls::Tab;
@@ -55,6 +57,8 @@ struct App {
     show_values: bool,
     value_editor: Option<values::Editor>,
     backlog: Vec<(String, String)>,
+    history_steps: rewind::History,
+    voice: voice::Voice,
     revealed: f32,
     last_time: f64,
     auto: bool,
@@ -171,6 +175,8 @@ impl App {
             show_values: false,
             value_editor: None,
             backlog: Vec::new(),
+            history_steps: Default::default(),
+            voice: Default::default(),
             revealed: 0.0,
             last_time: 0.0,
             auto: false,
@@ -354,6 +360,8 @@ impl App {
             }
             return;
         }
+        self.remember();
+        self.voice.invalidate();
         self.entered_idx = None;
         self.auto_timer = 0.0;
         self.idx += 1;
@@ -365,6 +373,8 @@ impl App {
             .find(|(_, label)| label == target).map(|(title, _)| title.clone())
             .unwrap_or_else(|| target.to_owned());
         if let Some(&p) = self.script.labels.get(target) {
+            self.remember();
+            self.voice.invalidate();
             self.idx = p;
             self.skip = false;
             self.entered_idx = None;
@@ -378,6 +388,7 @@ impl App {
     }
 
     fn start_at(&mut self, index: usize, now: f64) {
+        self.reset_reading();
         self.auto = false;
         self.skip = false;
         self.auto_timer = 0.0;
@@ -497,6 +508,7 @@ impl App {
             self.status = "存档无效，已保留当前进度".into();
             return;
         };
+        self.reset_reading();
         self.idx = idx;
         self.auto = false;
         self.skip = false;
@@ -583,6 +595,7 @@ impl App {
         self.prepare_images(ctx);
         if self.on_home { self.schedule_images(ctx); }
         self.render_scene(ctx);
+        self.sync_voice(ctx);
         if !self.on_home { self.schedule_images(ctx); }
     }
 
@@ -610,7 +623,7 @@ impl App {
             self.skip = false;
             self.auto = false;
         }
-        if self.auto && !self.overlay_open() && !self.show_editor && !self.is_end() && self.current_choice().is_none() && self.fully_revealed() {
+        if self.auto && !self.voice.busy() && !self.overlay_open() && !self.show_editor && !self.is_end() && self.current_choice().is_none() && self.fully_revealed() {
             ctx.request_repaint_after(std::time::Duration::from_millis(80));
             self.auto_timer += dt;
             if self.auto_timer > 1.1 {
@@ -632,6 +645,12 @@ impl App {
 
         let reading = !self.overlay_open() && !self.show_editor && self.current_text().is_some();
         if !ctx.wants_keyboard_input() {
+            if !self.overlay_open() && ctx.input(|i| i.key_pressed(egui::Key::Backspace)) {
+                self.back();
+            }
+            if !self.overlay_open() && ctx.input(|i| i.key_pressed(egui::Key::T)) {
+                self.toggle_voice();
+            }
             if ctx.input(|i| i.key_pressed(egui::Key::V)) && !self.values.is_empty() {
                 let open = !self.show_values;
                 self.close_overlay();
@@ -1113,6 +1132,7 @@ fn scaffold_new_game(dir: &std::path::Path) -> Result<(), String> {
     for (folder, hint) in [
         ("assets", "背景图放 bg，人物透明 PNG 放 chars。"),
         ("assets/music", include_str!("../assets/music/README.md")),
+        ("assets/voice", include_str!("../assets/voice/README.md")),
         ("assets/bg", include_str!("../assets/bg/README.md")),
         ("assets/chars", "主角立绘用 hero.png，鼠标触碰用 hero_touch.png。两张透明图保持相同位置和尺寸。"),
         ("themes", include_str!("../themes/README.md")),

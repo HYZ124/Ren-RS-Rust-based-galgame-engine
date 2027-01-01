@@ -13,11 +13,21 @@ If you have a game ZIP, extract it to a folder you can write to. Open `放学后
 | Start the story | Click **开始** or press Enter on the title screen. To resume, start first, then open the menu and load your save. |
 | Show the full line, then advance | Click, Space, or Enter. Click a choice or press 1–9 to select it in order. |
 | Read earlier dialogue | B or **回顾** |
+| Go back | Backspace or **回退** restores the previous line or choice, including the scene and values. The last 100 steps stay in memory until a restart, script reload or save load. |
+| Recorded dialogue | T toggles the creator’s voice clips. Auto-advance waits for playback. Unvoiced lines stay silent. |
 | Play music | M or **歌单**. Click a song to play it. |
 | Advance automatically | **自动**. Playback waits at choices. Click **暂停** to stop auto-advance. |
 | Save or load | Esc or **菜单**, then **存档** (save) or **读档** (load). |
 
 Save before quitting. The player stores one slot in `assets/save1.txt`. If it is missing, the game checks for an older `save1.txt` or `save.txt` beside the executable. To add a song, open **歌单**, click **打开音乐文件夹** (Open music folder), copy in an MP3, and click **刷新歌单** (Refresh).
+
+### Optional voice acting
+
+Place recordings in `assets/voice/`. Add `voice hello.mp3` on its own line immediately before the dialogue or narration it belongs to. Repeat for each voiced line. Only referenced clips are exported to `game.pak`.
+
+### Optional voice acting
+
+Place recordings in `assets/voice/`. Add `voice hello.mp3` on its own line immediately before the dialogue or narration it belongs to. Repeat for each voiced line. Only referenced clips are exported to `game.pak`.
 
 ## 2. Open the editor
 

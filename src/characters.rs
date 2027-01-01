@@ -32,6 +32,12 @@ pub(super) struct CharState {
 }
 
 impl CharState {
+    pub fn settle(&mut self) {
+        self.movement = None;
+        self.shake = None;
+        self.entered_at = -1.;
+    }
+
     pub fn new(expr: String, pos: String, now: f64) -> Self {
         Self { expr, pos, entered_at: now, mirrored: false, touch: true, movement: None, shake: None }
     }
